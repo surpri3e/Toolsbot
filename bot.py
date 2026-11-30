@@ -11,7 +11,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import Message, Update
+from aiogram.types import Message, Update, InlineKeyboardMarkup, InlineKeyboardButton
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageDraw, ImageFont
@@ -19,7 +19,7 @@ import arabic_reshaper
 from bidi.algorithm import get_display
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
-MAX_VIDEO_MB = int(os.getenv("MAX_VIDEO_MB", "20"))
+MAX_VIDEO_MB = int(os.getenv("MAX_VIDEO_MB", "100"))
 WEBHOOK_PATH = "/telegram/webhook"
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
@@ -35,64 +35,88 @@ class EditVideo(StatesGroup):
 
 
 def run(cmd):
-    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
 
 
-def render_overlay(text: str, width: int, height: int, fps: int, seconds: float, folder: Path):
+def render_overlay(text: str, width: int, height: int, folder: Path) -> Path:
+    # One transparent PNG only; FFmpeg animates it to keep memory usage low.
+    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
     shaped = get_display(arabic_reshaper.reshape(text))
     font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
     font = ImageFont.truetype(font_path, max(24, min(64, width // 16)))
-    frames = max(1, int(fps * seconds))
-    for i in range(frames):
-        frame = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(frame)
-        box = draw.textbbox((0, 0), shaped, font=font, stroke_width=2)
-        tw, th = box[2] - box[0], box[3] - box[1]
-        x = max(0, (width - tw) // 2)
-        progress = min(1.0, i / max(1, fps * 0.7))
-        y = int(height * 0.78 - progress * 35 + 5 * math.sin(i / 8))
-        alpha = int(255 * min(1.0, i / max(1, fps * 0.45)))
-        draw.text((x, y), shaped, font=font, fill=(255, 255, 255, alpha),
-                  stroke_width=3, stroke_fill=(0, 0, 0, alpha))
-        frame.save(folder / f"frame_{i:05d}.png")
+    box = draw.textbbox((0, 0), shaped, font=font, stroke_width=2)
+    tw, th = box[2] - box[0], box[3] - box[1]
+    x = max(8, (width - tw) // 2)
+    y = max(8, int(height * 0.78))
+    draw.text((x, y), shaped, font=font, fill=(255, 255, 255, 255),
+              stroke_width=3, stroke_fill=(0, 0, 0, 230))
+    path = folder / "overlay.png"
+    image.save(path, optimize=True)
+    return path
 
 
 def render_file(src: Path, text: str, folder: Path) -> Path:
-    overlay, out = folder / "overlay.webm", folder / "output.mp4"
+    out = folder / "output.mp4"
     probe = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0",
-         "-show_entries", "stream=width,height,r_frame_rate,duration",
+         "-show_entries", "stream=width,height,r_frame_rate:format=duration",
          "-of", "default=noprint_wrappers=1", str(src)],
-        check=True, capture_output=True, text=True
+        check=True, capture_output=True, text=True, timeout=30
     ).stdout
     vals = dict(line.split("=", 1) for line in probe.strip().splitlines() if "=" in line)
     width, height = int(vals["width"]), int(vals["height"])
-    num, den = vals.get("r_frame_rate", "25/1").split("/")
-    fps = max(10, min(30, round(float(num) / float(den))))
     duration = min(45.0, float(vals.get("duration", "10")))
-    render_overlay(text[:180], width, height, fps, duration, folder)
-    run(["ffmpeg", "-y", "-framerate", str(fps), "-i", str(folder / "frame_%05d.png"),
-         "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", str(overlay)])
-    run(["ffmpeg", "-y", "-i", str(src), "-i", str(overlay),
-         "-filter_complex", "[0:v][1:v]overlay=0:0:shortest=1",
-         "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast",
-         "-crf", "23", "-c:a", "copy", "-movflags", "+faststart", str(out)])
+    overlay = render_overlay(text[:180], width, height, folder)
+
+    # A single PNG is looped by FFmpeg; fade and floating movement are filter effects.
+    run([
+        "ffmpeg", "-y", "-i", str(src), "-loop", "1", "-i", str(overlay),
+        "-filter_complex",
+        "[1:v]format=rgba,fade=t=in:st=0:d=0.7:alpha=1[ov];"
+        "[0:v][ov]overlay=x=0:y='H*0.78-35+5*sin(2*PI*t)':shortest=1:format=auto",
+        "-map", "0:a?", "-map", "0:v:0", "-c:v", "libx264",
+        "-preset", "ultrafast", "-crf", "26", "-threads", "1",
+        "-c:a", "aac", "-b:a", "128k", "-t", str(duration),
+        "-movflags", "+faststart", str(out)
+    ])
     return out
+
+
+def main_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎬 ساخت متن متحرک", callback_data="make_edit")],
+        [InlineKeyboardButton(text="✨ راهنمای استفاده", callback_data="help")]
+    ])
 
 
 @dp.message(CommandStart())
 async def start(message: Message):
     await message.answer(
-        "سلام! 🎥\nبرای ساخت ویدیوی متن‌دار دستور /edit رو بزن، "
-        "بعد ویدیو و متن دلخواهت رو بفرست.\n"
-        "متن فارسی با افکت ورود نرم و حرکت شناور روی ویدیو قرار می‌گیره."
+        "✨ به ربات ابزارهای ویدیویی خوش اومدی!\n\n"
+        "🎬 برای ساخت ویدیوی متن‌دار، دکمه زیر رو بزن یا /edit رو ارسال کن.\n"
+        "متن فارسی با افکت ورود و حرکت شناور روی ویدیو قرار می‌گیره.",
+        reply_markup=main_keyboard()
     )
+
+
+@dp.callback_query(F.data == "make_edit")
+async def start_edit_callback(callback, state: FSMContext):
+    await state.set_state(EditVideo.waiting_video)
+    await callback.message.answer("🎥 ویدیوت رو بفرست (حداکثر " + str(MAX_VIDEO_MB) + " مگابایت).")
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "help")
+async def help_callback(callback):
+    await callback.message.answer("برای شروع، دکمه «ساخت متن متحرک» رو بزن؛ بعد ویدیو و سپس متن رو بفرست.")
+    await callback.answer()
 
 
 @dp.message(Command("edit"))
 async def edit(message: Message, state: FSMContext):
     await state.set_state(EditVideo.waiting_video)
-    await message.answer("ویدیوت رو بفرست (حداکثر ۲۰ مگابایت).")
+    await message.answer("🎥 ویدیوت رو بفرست (حداکثر " + str(MAX_VIDEO_MB) + " مگابایت).")
 
 
 async def accept_video(message: Message, state: FSMContext, file_id: str, size: int):
@@ -101,7 +125,7 @@ async def accept_video(message: Message, state: FSMContext, file_id: str, size: 
         return
     await state.update_data(video_id=file_id)
     await state.set_state(EditVideo.waiting_text)
-    await message.answer("حالا متنی که می‌خوای روی ویدیو بیاد رو بفرست.")
+    await message.answer("💬 حالا متنی که می‌خوای روی ویدیو بیاد رو بفرست.")
 
 
 @dp.message(EditVideo.waiting_video, F.video)
@@ -120,7 +144,7 @@ async def receive_document(message: Message, state: FSMContext):
 @dp.message(EditVideo.waiting_text, F.text)
 async def receive_text(message: Message, state: FSMContext):
     data = await state.get_data()
-    status = await message.answer("🎬 دارم متن متحرک رو روی ویدیو قرار می‌دم…")
+    status = await message.answer("🎬 دارم ویدیوت رو آماده می‌کنم…")
     try:
         tg_file = await bot.get_file(data["video_id"])
         with tempfile.TemporaryDirectory() as tmp:
@@ -128,10 +152,11 @@ async def receive_text(message: Message, state: FSMContext):
             src = folder / "input.mp4"
             await bot.download_file(tg_file.file_path, destination=src)
             output = await asyncio.to_thread(render_file, src, message.text, folder)
-            await message.answer_video(output.open("rb"), caption="✅ ویدیوت آماده شد!")
+            with output.open("rb") as video_file:
+                await message.answer_video(video_file, caption="✅ ویدیوت آماده شد!")
     except Exception:
         log.exception("Video processing failed")
-        await message.answer("پردازش ویدیو ناموفق بود. لطفاً ویدیوی کوتاه‌تر یا کم‌حجم‌تری امتحان کن.")
+        await message.answer("⚠️ پردازش ویدیو ناموفق بود. دوباره /edit رو بزن و یک ویدیو کوتاه امتحان کن.")
     finally:
         await status.delete()
         await state.clear()
@@ -139,7 +164,7 @@ async def receive_text(message: Message, state: FSMContext):
 
 @dp.message()
 async def fallback(message: Message):
-    await message.answer("برای شروع دستور /edit رو بزن.")
+    await message.answer("برای شروع دکمه ساخت متن متحرک رو بزن یا /edit رو ارسال کن.", reply_markup=main_keyboard())
 
 
 @app.on_event("startup")
