@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import math
 import os
 import subprocess
 import tempfile
@@ -11,7 +10,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import Message, Update, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, Update, InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from PIL import Image, ImageDraw, ImageFont
@@ -39,14 +38,13 @@ def run(cmd):
 
 
 def render_overlay(text: str, width: int, height: int, folder: Path) -> Path:
-    # One transparent PNG only; FFmpeg animates it to keep memory usage low.
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
     shaped = get_display(arabic_reshaper.reshape(text))
     font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
     font = ImageFont.truetype(font_path, max(24, min(64, width // 16)))
     box = draw.textbbox((0, 0), shaped, font=font, stroke_width=2)
-    tw, th = box[2] - box[0], box[3] - box[1]
+    tw = box[2] - box[0]
     x = max(8, (width - tw) // 2)
     y = max(8, int(height * 0.78))
     draw.text((x, y), shaped, font=font, fill=(255, 255, 255, 255),
@@ -60,7 +58,7 @@ def render_file(src: Path, text: str, folder: Path) -> Path:
     out = folder / "output.mp4"
     probe = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0",
-         "-show_entries", "stream=width,height,r_frame_rate:format=duration",
+         "-show_entries", "stream=width,height:format=duration",
          "-of", "default=noprint_wrappers=1", str(src)],
         check=True, capture_output=True, text=True, timeout=30
     ).stdout
@@ -68,8 +66,6 @@ def render_file(src: Path, text: str, folder: Path) -> Path:
     width, height = int(vals["width"]), int(vals["height"])
     duration = min(45.0, float(vals.get("duration", "10")))
     overlay = render_overlay(text[:180], width, height, folder)
-
-    # A single PNG is looped by FFmpeg; fade and floating movement are filter effects.
     run([
         "ffmpeg", "-y", "-i", str(src), "-loop", "1", "-i", str(overlay),
         "-filter_complex",
@@ -103,7 +99,7 @@ async def start(message: Message):
 @dp.callback_query(F.data == "make_edit")
 async def start_edit_callback(callback, state: FSMContext):
     await state.set_state(EditVideo.waiting_video)
-    await callback.message.answer("🎥 ویدیوت رو بفرست (حداکثر " + str(MAX_VIDEO_MB) + " مگابایت).")
+    await callback.message.answer(f"🎥 ویدیوت رو بفرست (حداکثر {MAX_VIDEO_MB} مگابایت).")
     await callback.answer()
 
 
@@ -116,7 +112,7 @@ async def help_callback(callback):
 @dp.message(Command("edit"))
 async def edit(message: Message, state: FSMContext):
     await state.set_state(EditVideo.waiting_video)
-    await message.answer("🎥 ویدیوت رو بفرست (حداکثر " + str(MAX_VIDEO_MB) + " مگابایت).")
+    await message.answer(f"🎥 ویدیوت رو بفرست (حداکثر {MAX_VIDEO_MB} مگابایت).")
 
 
 async def accept_video(message: Message, state: FSMContext, file_id: str, size: int):
@@ -152,8 +148,7 @@ async def receive_text(message: Message, state: FSMContext):
             src = folder / "input.mp4"
             await bot.download_file(tg_file.file_path, destination=src)
             output = await asyncio.to_thread(render_file, src, message.text, folder)
-            with output.open("rb") as video_file:
-                await message.answer_video(video_file, caption="✅ ویدیوت آماده شد!")
+            await message.answer_video(FSInputFile(str(output)), caption="✅ ویدیوت آماده شد!")
     except Exception:
         log.exception("Video processing failed")
         await message.answer("⚠️ پردازش ویدیو ناموفق بود. دوباره /edit رو بزن و یک ویدیو کوتاه امتحان کن.")
