@@ -2,7 +2,6 @@ services:
   - type: worker
     name: toolsbot-telegram
     runtime: docker
-    plan: free
     region: frankfurt
     dockerfilePath: ./Dockerfile
     autoDeployTrigger: commit
