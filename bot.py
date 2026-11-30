@@ -34,7 +34,11 @@ class EditVideo(StatesGroup):
 
 
 def run(cmd):
-    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
+    try:
+        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
+    except subprocess.CalledProcessError as exc:
+        log.error("ffmpeg failed (rc=%s): %s", exc.returncode, exc.stderr.decode("utf-8", "replace")[-2000:])
+        raise
 
 
 def render_overlay(text: str, width: int, height: int, folder: Path) -> Path:
@@ -70,8 +74,11 @@ def render_file(src: Path, text: str, folder: Path) -> Path:
         "ffmpeg", "-y", "-i", str(src), "-loop", "1", "-i", str(overlay),
         "-filter_complex",
         "[1:v]format=rgba,fade=t=in:st=0:d=0.7:alpha=1[ov];"
-        "[0:v][ov]overlay=x=0:y='H*0.78-35+5*sin(2*PI*t)':shortest=1:format=auto",
-        "-map", "0:a?", "-map", "0:v:0", "-c:v", "libx264",
+        # The overlay PNG is full-frame and the text is already drawn at 78% height,
+        # so only a small vertical bob is applied here (not another H*0.78 offset).
+        "[0:v][ov]overlay=x=0:y='5*sin(2*PI*t)':shortest=1:format=auto,format=yuv420p[out]",
+        # Map the filtered stream explicitly; "-map 0:v:0" would use the raw input and drop the text.
+        "-map", "[out]", "-map", "0:a?", "-c:v", "libx264",
         "-preset", "ultrafast", "-crf", "26", "-threads", "1",
         "-c:a", "aac", "-b:a", "128k", "-t", str(duration),
         "-movflags", "+faststart", str(out)
