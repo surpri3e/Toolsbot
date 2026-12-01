@@ -32,6 +32,8 @@ log = logging.getLogger(__name__)
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher(storage=MemoryStorage())
 app = FastAPI(title="Toolsbot")
+BACKGROUND_TASKS: set = set()
+RENDER_SLOT = asyncio.Semaphore(1)  # one render at a time keeps small servers from running out of CPU/RAM
 
 
 class EditVideo(StatesGroup):
@@ -262,7 +264,8 @@ async def receive_position(callback, state: FSMContext):
             folder = Path(tmp)
             src = folder / "input.mp4"
             await bot.download_file(tg_file.file_path, destination=src)
-            output = await asyncio.to_thread(render_file, src, data["text"], folder, position)
+            async with RENDER_SLOT:
+                output = await asyncio.to_thread(render_file, src, data["text"], folder, position)
             await callback.message.answer_video(FSInputFile(str(output)), caption="✅ ویدیوت آماده شد!")
     except Exception:
         log.exception("Video processing failed")
@@ -296,13 +299,24 @@ async def health():
     return {"ok": True}
 
 
+async def process_update(update: Update):
+    try:
+        await dp.feed_update(bot, update)
+    except Exception:
+        log.exception("Update processing failed")
+
+
 @app.post(WEBHOOK_PATH)
 async def telegram_webhook(request: Request):
     try:
         data = await request.json()
         update = Update.model_validate(data, context={"bot": bot})
-        await dp.feed_update(bot, update)
-        return JSONResponse({"ok": True})
     except Exception as exc:
-        log.exception("Webhook update failed")
+        log.exception("Invalid webhook update")
         raise HTTPException(status_code=400, detail="Invalid update") from exc
+    # Answer Telegram immediately; slow video rendering must not hold the webhook request open,
+    # otherwise Telegram times out and re-delivers the same update.
+    task = asyncio.create_task(process_update(update))
+    BACKGROUND_TASKS.add(task)
+    task.add_done_callback(BACKGROUND_TASKS.discard)
+    return JSONResponse({"ok": True})
