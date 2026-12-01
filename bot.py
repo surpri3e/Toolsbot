@@ -34,6 +34,10 @@ dp = Dispatcher(storage=MemoryStorage())
 app = FastAPI(title="Negahban Group Manager")
 BACKGROUND_TASKS: set[asyncio.Task] = set()
 WRITE_LOCK = asyncio.Lock()
+# Ephemeral protection state: never persisted, so it stays tiny and privacy-friendly.
+FLOOD_BUCKETS: dict[tuple[int, int], list[float]] = {}
+RECENT_TEXTS: dict[tuple[int, int], tuple[str, float, int]] = {}
+NOTICE_TTL = 6
 
 DEFAULT_GROUP = {
     "title": "",
@@ -361,6 +365,110 @@ async def on_new_member(message: Message):
         await message.answer(text[:1000])
 
 
+
+def dashboard_keyboard(cfg: dict[str, Any]) -> InlineKeyboardMarkup:
+    def state(key: str) -> str:
+        return "🟢" if cfg["locks"].get(key) else "⚪️"
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"{state('links')} لینک", callback_data="dash:toggle:links"), InlineKeyboardButton(text=f"{state('media')} رسانه", callback_data="dash:toggle:media")],
+        [InlineKeyboardButton(text=f"{state('forward')} فوروارد", callback_data="dash:toggle:forward"), InlineKeyboardButton(text=f"{state('mentions')} منشن", callback_data="dash:toggle:mentions")],
+        [InlineKeyboardButton(text=f"👋 خوش‌آمد {'روشن' if cfg['welcome'] else 'خاموش'}", callback_data="dash:welcome")],
+        [InlineKeyboardButton(text="📜 قوانین", callback_data="dash:rules"), InlineKeyboardButton(text="🔄 تازه‌سازی", callback_data="dash:home")],
+    ])
+
+
+def dashboard_text(cfg: dict[str, Any]) -> str:
+    deleted = cfg["stats"].get("deleted", 0)
+    warned = cfg["stats"].get("warnings", 0)
+    active = sum(1 for v in cfg.get("warnings", {}).values() if int(v) > 0)
+    return (
+        "🛡 <b>داشبورد نگهبان</b>\n"
+        "━━━━━━━━━━━━━━\n"
+        f"وضعیت: <b>فعال و آماده</b>\n"
+        f"پیام‌های مهار‌شده: <b>{deleted}</b>\n"
+        f"اخطارهای ثبت‌شده: <b>{warned}</b>\n"
+        f"کاربران دارای اخطار: <b>{active}</b>\n\n"
+        "برای تغییر سریع، از دکمه‌های زیر استفاده کن."
+    )
+
+
+async def temporary_notice(chat_id: int, text: str) -> None:
+    try:
+        notice = await bot.send_message(chat_id, text)
+        await asyncio.sleep(NOTICE_TTL)
+        await notice.delete()
+    except Exception:
+        pass
+
+
+@dp.message(Command("dashboard"))
+@dp.message(Command("settings"))
+@dp.message(F.text.in_({"داشبورد", "تنظیمات پیشرفته"}))
+async def dashboard(message: Message):
+    if not await require_admin(message):
+        return
+    cfg = group_config(message.chat.id)
+    await message.answer(dashboard_text(cfg), reply_markup=dashboard_keyboard(cfg), parse_mode="HTML")
+
+
+@dp.callback_query(F.data.startswith("dash:"))
+async def dashboard_callback(callback: CallbackQuery):
+    if not callback.message:
+        return
+    chat_id = callback.message.chat.id
+    try:
+        member = await bot.get_chat_member(chat_id, callback.from_user.id)
+        if member.status not in {"creator", "administrator"}:
+            await callback.answer("فقط مدیر گروه دسترسی دارد.", show_alert=True)
+            return
+    except Exception:
+        await callback.answer("دسترسی مدیر قابل بررسی نیست.", show_alert=True)
+        return
+    cfg = group_config(chat_id)
+    action = callback.data.split(":")
+    if len(action) == 3 and action[1] == "toggle" and action[2] in cfg["locks"]:
+        key = action[2]
+        cfg["locks"][key] = not cfg["locks"][key]
+        await save_groups()
+        await callback.message.edit_text(dashboard_text(cfg), reply_markup=dashboard_keyboard(cfg), parse_mode="HTML")
+        await callback.answer(f"قفل {key} {'روشن' if cfg['locks'][key] else 'خاموش'} شد.")
+        return
+    if len(action) == 2 and action[1] == "welcome":
+        cfg["welcome"] = not cfg["welcome"]
+        await save_groups()
+        await callback.message.edit_text(dashboard_text(cfg), reply_markup=dashboard_keyboard(cfg), parse_mode="HTML")
+        await callback.answer("خوش‌آمدگویی به‌روزرسانی شد.")
+        return
+    if len(action) == 2 and action[1] == "rules":
+        await callback.message.answer(f"📜 <b>قوانین فعلی</b>\n\n{cfg['rules']}", parse_mode="HTML")
+        await callback.answer()
+        return
+    await callback.message.edit_text(dashboard_text(cfg), reply_markup=dashboard_keyboard(cfg), parse_mode="HTML")
+    await callback.answer("به‌روز شد")
+
+
+@dp.message(Command("stats"))
+@dp.message(F.text == "آمار")
+async def stats(message: Message):
+    if not await require_admin(message):
+        return
+    cfg = group_config(message.chat.id)
+    await message.answer(dashboard_text(cfg), parse_mode="HTML")
+
+
+@dp.message(Command("warns"))
+async def warns(message: Message):
+    if not await require_admin(message):
+        return
+    user = await target_user(message)
+    if not user:
+        await message.answer("روی پیام کاربر ریپلای کن تا اخطارهایش را ببینم.")
+        return
+    uid = user.user.id if hasattr(user, "user") else user.id
+    count = group_config(message.chat.id)["warnings"].get(str(uid), 0)
+    await message.answer(f"⚠️ اخطارهای این کاربر: <b>{count}/{MAX_WARNINGS}</b>", parse_mode="HTML")
+
+
 @dp.message()
 async def moderation(message: Message):
     if not is_group(message) or not message.from_user or await is_admin(message):
@@ -370,18 +478,33 @@ async def moderation(message: Message):
         return
     cfg = group_config(message.chat.id)
     text = message.text or message.caption or ""
+    now = time.monotonic()
+    identity = (message.chat.id, message.from_user.id)
+    bucket = [stamp for stamp in FLOOD_BUCKETS.get(identity, []) if now - stamp < 8]
+    bucket.append(now)
+    FLOOD_BUCKETS[identity] = bucket[-8:]
+    repeat = RECENT_TEXTS.get(identity)
+    is_repeat = bool(text.strip()) and repeat and repeat[0] == text.strip() and now - repeat[1] < 20
+    repeat_count = (repeat[2] + 1) if is_repeat else 1
+    RECENT_TEXTS[identity] = (text.strip(), now, repeat_count)
     violation = None
-    if cfg["locks"].get("links") and LINK_RE.search(text): violation = "لینک"
-    elif cfg["locks"].get("mentions") and MENTION_RE.search(text): violation = "منشن"
-    elif cfg["locks"].get("forward") and (message.forward_origin is not None): violation = "فوروارد"
-    elif cfg["locks"].get("media") and (message.photo or message.video or message.document or message.animation or message.audio or message.voice): violation = "رسانه"
-    elif any(word and word in text.casefold() for word in cfg["filters"]): violation = "کلمهٔ فیلترشده"
+    if len(bucket) >= 6:
+        violation = "ارسال سریع پیام‌ها"
+    elif repeat_count >= 3:
+        violation = "پیام تکراری"
+    if not violation and cfg["locks"].get("links") and LINK_RE.search(text): violation = "لینک"
+    elif not violation and cfg["locks"].get("mentions") and MENTION_RE.search(text): violation = "منشن"
+    elif not violation and cfg["locks"].get("forward") and (message.forward_origin is not None): violation = "فوروارد"
+    elif not violation and cfg["locks"].get("media") and (message.photo or message.video or message.document or message.animation or message.audio or message.voice): violation = "رسانه"
+    elif not violation and any(word and word in text.casefold() for word in cfg["filters"]): violation = "کلمهٔ فیلترشده"
     if not violation: return
     try:
         await message.delete()
         cfg["stats"]["deleted"] += 1
+        if violation in {"ارسال سریع پیام‌ها", "پیام تکراری"}:
+            cfg["stats"]["warnings"] = cfg["stats"].get("warnings", 0) + 1
         await save_groups()
-        notice = await message.answer(f"🧹 پیام به‌دلیل {violation} حذف شد.")
+        notice = await message.answer(f"🧹 پیام به‌دلیل <b>{violation}</b> مهار شد.", parse_mode="HTML")
         await asyncio.sleep(4)
         await notice.delete()
     except Exception as exc:
