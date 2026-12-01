@@ -1,30 +1,44 @@
-# Toolsbot
+# نگهبان گروه | Negahban
 
-Telegram bot for adding animated Persian/Arabic text overlays to videos.
+ربات مدیریت گروه فارسی برای Telegram با معماری سبک، مستقل و بدون دیتابیس خارجی.
 
-## Features
-- Send `/edit` (or press the button), then a video, then the text, then choose the text position (top / middle / bottom).
-- Text slides up from below with a fade-in, then floats gently.
-- Long text is wrapped automatically into several centered lines; the font shrinks to fit.
-- Persian/Arabic shaping and right-to-left layout.
-- Phone videos recorded with rotation metadata are handled correctly.
-- Videos longer than `MAX_SECONDS` (default 45) are trimmed.
-- FFmpeg-based rendering; ffmpeg errors are written to the log.
-- Uses the Vazirmatn font when installed (the Docker image tries to install it), otherwise DejaVu Sans Bold.
+## چه چیزی تغییر کرد؟
 
-## Environment variables
-| Name | Default | Purpose |
-| --- | --- | --- |
-| `BOT_TOKEN` | required | Telegram bot token |
-| `RENDER_EXTERNAL_URL` | required | Public base URL used to register the webhook |
-| `MAX_VIDEO_MB` | `100` (`render.yaml` sets `20`) | Maximum accepted video size |
-| `MAX_SECONDS` | `45` | Maximum rendered duration |
+قابلیت ویرایش ویدیو و تمام وابستگی‌های FFmpeg/Pillow حذف شده‌اند و پروژه اکنون فقط روی مدیریت گروه تمرکز دارد.
 
-## Local run
-1. Install FFmpeg and DejaVu Sans fonts (optionally `fonts-vazirmatn`).
-2. Install dependencies: `pip install -r requirements.txt`
-3. Set `BOT_TOKEN` and `RENDER_EXTERNAL_URL`.
-4. Run: `uvicorn bot:app --host 0.0.0.0 --port 10000`
+## قابلیت‌ها
 
-## Render
-This repo includes a Docker-based Blueprint (`render.yaml`). Create a Blueprint in Render from this repository, then set the secret `BOT_TOKEN` in the Render dashboard before deploying.
+- پنل دکمه‌ای فارسی برای مدیران
+- مدیریت قفل لینک، رسانه، فوروارد و منشن
+- فیلتر کلمات با نادیده‌گرفتن مدیران
+- اخطار با سقف قابل تنظیم و سکوت خودکار
+- سکوت/رفع سکوت، بن/رفع بن
+- حذف پیام ریپلای‌شده و پاکسازی دسته‌ای
+- خوش‌آمدگویی قابل تنظیم
+- قوانین گروه و نمایش شناسه‌ها
+- آمار سبک پیام‌های حذف‌شده
+- webhook مناسب Render و پاسخ فوری به Telegram
+
+## ذخیره‌سازی بدون دیتابیس
+
+تنظیمات در `data/groups.json` ذخیره می‌شوند و با قفل نوشتن و جایگزینی اتمیک به‌روزرسانی می‌شوند. این فایل بسیار کوچک است و سرویس دیتابیس لازم نیست. روی دیسک ephemeral سرویس‌های رایگان Render، فایل ممکن است بعد از ری‌دیپلوی یا restart از بین برود؛ برای نگهداری دائمی می‌توان بعداً یک exporter به کانال خصوصی Telegram یا GitHub اضافه کرد، بدون افزودن دیتابیس.
+
+## راه‌اندازی روی Render
+
+1. Blueprint را از همین ریپازیتوری بساز.
+2. متغیر محرمانه `BOT_TOKEN` را در Render قرار بده.
+3. URL عمومی سرویس باید در محیط Render به‌صورت `RENDER_EXTERNAL_URL` در دسترس باشد.
+4. ربات را به گروه اضافه کن و دسترسی حذف پیام، محدودکردن کاربران و بن‌کردن را بده.
+
+## اجرای محلی
+
+```bash
+pip install -r requirements.txt
+export BOT_TOKEN='توکن ربات'
+export RENDER_EXTERNAL_URL='https://example.onrender.com'
+uvicorn bot:app --host 0.0.0.0 --port 10000
+```
+
+## چند دستور مهم
+
+`/panel`، `/help`، `/rules`، `/lock links`، `/unlock links`، `/warn`، `/mute`، `/ban`، `/del`، `/purge 20`، `/filter add کلمه` و `/setrules متن`.

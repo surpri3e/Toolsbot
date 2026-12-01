@@ -2,301 +2,409 @@ import asyncio
 import json
 import logging
 import os
-import subprocess
-import tempfile
-from functools import lru_cache
+import re
+import time
 from pathlib import Path
+from typing import Any
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandStart
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import Message, Update, InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    Update,
+)
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from PIL import Image, ImageDraw, ImageFont
-import arabic_reshaper
-from bidi.algorithm import get_display
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
-MAX_VIDEO_MB = int(os.getenv("MAX_VIDEO_MB", "100"))
-MAX_SECONDS = float(os.getenv("MAX_SECONDS", "45"))
-MAX_TEXT_CHARS = 180
-MAX_LINES = 5
 WEBHOOK_PATH = "/telegram/webhook"
-POSITIONS = {"top": 0.12, "mid": 0.5, "bot": 0.86}  # vertical anchor, fraction of frame height
-logging.basicConfig(level=logging.INFO)
-log = logging.getLogger(__name__)
+DATA_FILE = Path(os.getenv("DATA_FILE", "data/groups.json"))
+MAX_WARNINGS = int(os.getenv("MAX_WARNINGS", "3"))
+LINK_RE = re.compile(r"(?:https?://|www\.|t\.me/|telegram\.me/|discord\.gg/)", re.I)
+MENTION_RE = re.compile(r"@[\w_]{3,}")
 
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+log = logging.getLogger("ne نگهبان")
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher(storage=MemoryStorage())
-app = FastAPI(title="Toolsbot")
-BACKGROUND_TASKS: set = set()
-RENDER_SLOT = asyncio.Semaphore(1)  # one render at a time keeps small servers from running out of CPU/RAM
+app = FastAPI(title="Negahban Group Manager")
+BACKGROUND_TASKS: set[asyncio.Task] = set()
+WRITE_LOCK = asyncio.Lock()
+
+DEFAULT_GROUP = {
+    "title": "",
+    "welcome": True,
+    "welcome_text": "خوش آمدی {name}؛ قوانین گروه را مطالعه کن.",
+    "rules": "هنوز قوانینی ثبت نشده است.",
+    "locks": {"links": False, "media": False, "forward": False, "mentions": False},
+    "filters": [],
+    "warnings": {},
+    "muted": {},
+    "stats": {"deleted": 0, "warnings": 0},
+}
 
 
-class EditVideo(StatesGroup):
-    waiting_video = State()
-    waiting_text = State()
-    waiting_position = State()
-
-
-def run(cmd):
+def load_groups() -> dict[str, Any]:
     try:
-        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
-    except subprocess.CalledProcessError as exc:
-        log.error("ffmpeg failed (rc=%s): %s", exc.returncode, exc.stderr.decode("utf-8", "replace")[-2000:])
-        raise
+        return json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+GROUPS = load_groups()
 
 
-@lru_cache(maxsize=1)
-def find_font() -> str:
-    """Prefer Vazirmatn (best Persian look) when installed, else fall back to DejaVu."""
-    root = Path("/usr/share/fonts")
-    if root.exists():
-        for pattern in ("**/*azirmatn*Bold*.ttf", "**/*azirmatn*.ttf"):
-            hit = next(iter(sorted(root.glob(pattern))), None)
-            if hit:
-                log.info("Using font %s", hit)
-                return str(hit)
-    for name in ("DejaVuSans-Bold.ttf", "DejaVuSans.ttf"):
-        path = root / "truetype" / "dejavu" / name
-        if path.exists():
-            log.info("Using font %s", path)
-            return str(path)
-    raise RuntimeError("No usable font found (install fonts-dejavu-core)")
+def group_config(chat_id: int) -> dict[str, Any]:
+    key = str(chat_id)
+    if key not in GROUPS:
+        GROUPS[key] = json.loads(json.dumps(DEFAULT_GROUP, ensure_ascii=False))
+    cfg = GROUPS[key]
+    for k, v in DEFAULT_GROUP.items():
+        if k not in cfg:
+            cfg[k] = json.loads(json.dumps(v, ensure_ascii=False))
+    return cfg
 
 
-def shape(text: str) -> str:
-    return get_display(arabic_reshaper.reshape(text))
+async def save_groups() -> None:
+    async with WRITE_LOCK:
+        DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+        temp = DATA_FILE.with_suffix(".tmp")
+        temp.write_text(json.dumps(GROUPS, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp.replace(DATA_FILE)
 
 
-def wrap_text(text: str, font: ImageFont.FreeTypeFont, max_width: int) -> list[str]:
-    """Greedy word wrap on the logical string; each line is measured as it will be drawn."""
-    lines: list[str] = []
-    for paragraph in text.splitlines() or [""]:
-        words = paragraph.split()
-        current = ""
-        for word in words:
-            candidate = f"{current} {word}".strip()
-            if not current or font.getlength(shape(candidate)) <= max_width:
-                current = candidate
-            else:
-                lines.append(current)
-                current = word
-        lines.append(current)
-    return [line for line in lines if line.strip()] or [""]
+def is_group(message: Message) -> bool:
+    return message.chat.type in {"group", "supergroup"}
 
 
-def render_overlay(text: str, width: int, height: int, folder: Path, position: str = "bot") -> Path:
-    """Full-frame transparent PNG with the text already placed (ffmpeg only adds motion)."""
-    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-    max_text_width = int(width * 0.86)
-    size = max(26, min(72, width // 13))
-    while True:
-        font = ImageFont.truetype(find_font(), size)
-        lines = wrap_text(text, font, max_text_width)
-        widest = max(font.getlength(shape(line)) for line in lines)
-        if (widest <= max_text_width and len(lines) <= MAX_LINES) or size <= 26:
-            break
-        size -= 4
-    lines = lines[:MAX_LINES]  # only reached when even the smallest font cannot fit the text
-
-    line_height = int(size * 1.5)
-    block_height = line_height * len(lines)
-    anchor = POSITIONS.get(position, POSITIONS["bot"])
-    if position == "bot":
-        top = int(height * anchor) - block_height
-    elif position == "mid":
-        top = int(height * anchor) - block_height // 2
-    else:
-        top = int(height * anchor)
-    top = max(8, min(top, height - block_height - 8))
-
-    stroke = max(3, size // 14)
-    for i, line in enumerate(lines):
-        shaped = shape(line)
-        box = draw.textbbox((0, 0), shaped, font=font, stroke_width=stroke)
-        x = (width - (box[2] - box[0])) // 2 - box[0]
-        draw.text((x, top + i * line_height), shaped, font=font, fill=(255, 255, 255, 255),
-                  stroke_width=stroke, stroke_fill=(0, 0, 0, 235))
-    path = folder / "overlay.png"
-    image.save(path, optimize=True)
-    return path
-
-
-def probe_video(src: Path) -> tuple[int, int, float]:
-    """Return displayed (width, height, duration), accounting for phone rotation metadata."""
-    raw = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-of", "json",
-         "-show_entries", "stream=width,height:stream_side_data=rotation:stream_tags=rotate:format=duration",
-         str(src)],
-        check=True, capture_output=True, text=True, timeout=30
-    ).stdout
-    info = json.loads(raw)
-    stream = info["streams"][0]
-    width, height = int(stream["width"]), int(stream["height"])
-    rotation = 0.0
-    for side in stream.get("side_data_list", []):
-        if "rotation" in side:
-            rotation = float(side["rotation"])
-    if not rotation and "rotate" in stream.get("tags", {}):
-        rotation = float(stream["tags"]["rotate"])
-    if int(abs(rotation)) % 180 == 90:
-        width, height = height, width
+async def is_admin(message: Message, user_id: int | None = None) -> bool:
+    uid = user_id or (message.from_user.id if message.from_user else 0)
+    if not uid or not is_group(message):
+        return False
     try:
-        duration = float(info.get("format", {}).get("duration", 10))
-    except (TypeError, ValueError):
-        duration = 10.0
-    return width, height, duration
+        member = await bot.get_chat_member(message.chat.id, uid)
+        return member.status in {"creator", "administrator"}
+    except Exception:
+        return False
 
 
-def render_file(src: Path, text: str, folder: Path, position: str = "bot") -> Path:
-    out = folder / "output.mp4"
-    width, height, duration = probe_video(src)
-    duration = min(MAX_SECONDS, duration)
-    overlay = render_overlay(text[:MAX_TEXT_CHARS], width, height, folder, position)
-    # Entrance: slides up from below with ease-out while fading in, then floats gently.
-    motion = "5*sin(2*PI*t)+70*pow(max(0\\,1-t/0.7)\\,2)"
-    run([
-        "ffmpeg", "-y", "-i", str(src), "-loop", "1", "-i", str(overlay),
-        "-filter_complex",
-        "[1:v]format=rgba,fade=t=in:st=0:d=0.7:alpha=1[ov];"
-        f"[0:v][ov]overlay=x=0:y='{motion}':shortest=1:format=auto,format=yuv420p[out]",
-        # Map the filtered stream explicitly; "-map 0:v:0" would use the raw input and drop the text.
-        "-map", "[out]", "-map", "0:a?", "-c:v", "libx264",
-        "-preset", "ultrafast", "-crf", "26", "-threads", "1",
-        "-c:a", "aac", "-b:a", "128k", "-t", str(duration),
-        "-movflags", "+faststart", str(out)
-    ])
-    return out
+def display_name(message: Message) -> str:
+    user = message.from_user
+    return (user.full_name if user else "دوست عزیز").replace("{", "").replace("}", "")
 
 
-def main_keyboard():
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🎬 ساخت متن متحرک", callback_data="make_edit")],
-        [InlineKeyboardButton(text="✨ راهنمای استفاده", callback_data="help")]
-    ])
+def menu(admin: bool = False) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(text="🛡 وضعیت نگهبان", callback_data="panel:status")],
+        [InlineKeyboardButton(text="📜 قوانین", callback_data="panel:rules"), InlineKeyboardButton(text="👋 خوش‌آمد", callback_data="panel:welcome")],
+    ]
+    if admin:
+        rows += [
+            [InlineKeyboardButton(text="🔐 مدیریت قفل‌ها", callback_data="panel:locks")],
+            [InlineKeyboardButton(text="🧹 پاکسازی", callback_data="panel:clean"), InlineKeyboardButton(text="⚙️ راهنمای مدیر", callback_data="panel:admin")],
+        ]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def position_keyboard():
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="⬆️ بالا", callback_data="pos:top"),
-        InlineKeyboardButton(text="⏺ وسط", callback_data="pos:mid"),
-        InlineKeyboardButton(text="⬇️ پایین", callback_data="pos:bot"),
-    ]])
+def locks_text(cfg: dict[str, Any]) -> str:
+    labels = {"links": "لینک‌ها", "media": "رسانه", "forward": "فوروارد", "mentions": "منشن‌ها"}
+    return "\n".join(f"{'🟢' if cfg['locks'].get(k) else '⚪️'} {v}" for k, v in labels.items())
+
+
+def help_text() -> str:
+    return (
+        "🛡 <b>نگهبان</b>؛ مدیریت تمیز و سبک گروه\n\n"
+        "دستورهای عمومی:\n"
+        "• /rules یا «قوانین»\n• /id برای شناسه گروه و کاربر\n• /help\n\n"
+        "دستورهای مدیر (روی پیام کاربر یا با شناسه):\n"
+        "• /warn، /unwarn، /mute، /unmute\n• /ban، /unban\n• /del برای حذف پیام ریپلای‌شده\n• /purge برای پاکسازی چند پیام اخیر\n• /lock links|media|forward|mentions\n• /unlock links|media|forward|mentions\n• /filter add متن / /filter del متن\n• /setrules متن\n• /welcome on|off|متن\n\n"
+        "تنظیمات در یک فایل JSON سبک ذخیره می‌شود؛ هیچ دیتابیس خارجی لازم نیست."
+    )
 
 
 @dp.message(CommandStart())
 async def start(message: Message):
+    if is_group(message):
+        await message.answer("🛡 نگهبان فعال است. برای راهنما /help را بزن.")
+        return
     await message.answer(
-        "✨ به ربات ابزارهای ویدیویی خوش اومدی!\n\n"
-        "🎬 برای ساخت ویدیوی متن‌دار، دکمه زیر رو بزن یا /edit رو ارسال کن.\n"
-        "متن فارسی با افکت ورود و حرکت شناور روی ویدیو قرار می‌گیره.",
-        reply_markup=main_keyboard()
+        "🛡 <b>نگهبان گروه</b>\nیک مدیر سبک، سریع و فارسی برای گروه‌ها.\n\n"
+        "من را به گروه اضافه کن و دسترسی حذف پیام و محدودکردن کاربران را بده.",
+        reply_markup=menu(False),
     )
 
 
-@dp.callback_query(F.data == "make_edit")
-async def start_edit_callback(callback, state: FSMContext):
-    await state.set_state(EditVideo.waiting_video)
-    await callback.message.answer(f"🎥 ویدیوت رو بفرست (حداکثر {MAX_VIDEO_MB} مگابایت).")
-    await callback.answer()
+@dp.message(Command("help"))
+@dp.message(F.text == "راهنما")
+async def help_command(message: Message):
+    await message.answer(help_text(), parse_mode="HTML")
 
 
-@dp.callback_query(F.data == "help")
-async def help_callback(callback):
-    await callback.message.answer(
-        "برای شروع، دکمه «ساخت متن متحرک» رو بزن؛ بعد ویدیو، سپس متن و در آخر جای متن "
-        f"(بالا/وسط/پایین) رو انتخاب کن. ویدیوهای بلندتر از {int(MAX_SECONDS)} ثانیه کوتاه می‌شن."
-    )
-    await callback.answer()
+@dp.message(Command("id"))
+async def ids(message: Message):
+    target = message.reply_to_message.from_user if message.reply_to_message else message.from_user
+    who = f"کاربر: <code>{target.id}</code>" if target else ""
+    await message.answer(f"گروه: <code>{message.chat.id}</code>\n{who}", parse_mode="HTML")
 
 
-@dp.message(Command("edit"))
-async def edit(message: Message, state: FSMContext):
-    await state.set_state(EditVideo.waiting_video)
-    await message.answer(f"🎥 ویدیوت رو بفرست (حداکثر {MAX_VIDEO_MB} مگابایت).")
+@dp.message(Command("rules"))
+@dp.message(F.text == "قوانین")
+async def rules(message: Message):
+    cfg = group_config(message.chat.id)
+    await message.answer(f"📜 <b>قوانین گروه</b>\n\n{cfg['rules']}", parse_mode="HTML")
 
 
-async def accept_video(message: Message, state: FSMContext, file_id: str, size: int):
-    if size > MAX_VIDEO_MB * 1024 * 1024:
-        await message.answer(f"حجم ویدیو باید کمتر از {MAX_VIDEO_MB} مگابایت باشه.")
+@dp.message(Command("panel"))
+@dp.message(F.text == "پنل")
+async def panel(message: Message):
+    admin = await is_admin(message)
+    if is_group(message) and not admin:
+        await message.answer("این پنل فقط برای مدیران گروه است.")
         return
-    await state.update_data(video_id=file_id)
-    await state.set_state(EditVideo.waiting_text)
-    await message.answer("💬 حالا متنی که می‌خوای روی ویدیو بیاد رو بفرست.")
+    await message.answer("🛡 <b>مرکز کنترل نگهبان</b>", reply_markup=menu(admin), parse_mode="HTML")
 
 
-@dp.message(EditVideo.waiting_video, F.video)
-async def receive_video(message: Message, state: FSMContext):
-    await accept_video(message, state, message.video.file_id, message.video.file_size or 0)
-
-
-@dp.message(EditVideo.waiting_video, F.document)
-async def receive_document(message: Message, state: FSMContext):
-    if not (message.document.mime_type or "").startswith("video/"):
-        await message.answer("لطفاً فایل ویدیویی بفرست.")
+@dp.callback_query(F.data.startswith("panel:"))
+async def panel_callback(callback: CallbackQuery):
+    action = callback.data.split(":", 1)[1]
+    msg = callback.message
+    if not msg:
         return
-    await accept_video(message, state, message.document.file_id, message.document.file_size or 0)
-
-
-@dp.message(EditVideo.waiting_text, F.text)
-async def receive_text(message: Message, state: FSMContext):
-    await state.update_data(text=message.text)
-    await state.set_state(EditVideo.waiting_position)
-    await message.answer("📍 متن کجای ویدیو باشه؟", reply_markup=position_keyboard())
-
-
-@dp.callback_query(EditVideo.waiting_position, F.data.startswith("pos:"))
-async def receive_position(callback, state: FSMContext):
-    position = callback.data.split(":", 1)[1]
-    if position not in POSITIONS:
-        position = "bot"
+    fake_admin = await is_admin(msg)
+    cfg = group_config(msg.chat.id)
+    if action in {"locks", "clean", "admin"} and not fake_admin:
+        await callback.answer("فقط مدیر گروه دسترسی دارد.", show_alert=True)
+        return
+    if action == "status":
+        text = f"🛡 نگهبان روشن است\n\nقفل‌ها:\n{locks_text(cfg)}\n\nپیام‌های حذف‌شده: {cfg['stats'].get('deleted', 0)}"
+    elif action == "rules":
+        text = f"📜 قوانین\n\n{cfg['rules']}"
+    elif action == "welcome":
+        text = f"👋 خوش‌آمدگویی: {'روشن' if cfg['welcome'] else 'خاموش'}\n\n{cfg['welcome_text']}"
+    elif action == "locks":
+        text = "🔐 قفل‌های فعال\n\n" + locks_text(cfg) + "\n\nبرای تغییر از /lock و /unlock استفاده کن."
+    elif action == "clean":
+        text = "🧹 روی پیام هدف ریپلای کن و /del بزن؛ برای پاک‌کردن ۲۰ پیام اخیر /purge 20 را ارسال کن."
+    else:
+        text = help_text()
+    await callback.message.answer(text, parse_mode="HTML")
     await callback.answer()
-    data = await state.get_data()
-    status = await callback.message.answer("🎬 دارم ویدیوت رو آماده می‌کنم…")
+
+
+async def target_user(message: Message):
+    if message.reply_to_message and message.reply_to_message.from_user:
+        return message.reply_to_message.from_user
+    parts = (message.text or "").split()
+    if len(parts) > 1 and parts[1].isdigit():
+        try:
+            return await bot.get_chat_member(message.chat.id, int(parts[1]))
+        except Exception:
+            return None
+    return None
+
+
+async def require_admin(message: Message) -> bool:
+    if not is_group(message):
+        await message.answer("این دستور فقط داخل گروه کار می‌کند.")
+        return False
+    if not await is_admin(message):
+        await message.answer("⛔ این دستور مخصوص مدیران است.")
+        return False
+    return True
+
+
+@dp.message(Command("setrules"))
+async def set_rules(message: Message):
+    if not await require_admin(message): return
+    text = (message.text or "").partition(" ")[2].strip()
+    if not text:
+        await message.answer("نمونه: /setrules تبلیغ ممنوع؛ احترام به اعضا الزامی است.")
+        return
+    group_config(message.chat.id)["rules"] = text[:2500]
+    await save_groups()
+    await message.answer("✅ قوانین ذخیره شد.")
+
+
+@dp.message(Command("welcome"))
+async def welcome(message: Message):
+    if not await require_admin(message): return
+    arg = (message.text or "").partition(" ")[2].strip()
+    cfg = group_config(message.chat.id)
+    if arg.lower() in {"on", "روشن"}:
+        cfg["welcome"] = True
+    elif arg.lower() in {"off", "خاموش"}:
+        cfg["welcome"] = False
+    elif arg:
+        cfg["welcome"] = True
+        cfg["welcome_text"] = arg[:500]
+    else:
+        await message.answer(f"خوش‌آمد: {'روشن' if cfg['welcome'] else 'خاموش'}\nمتن: {cfg['welcome_text']}")
+        return
+    await save_groups()
+    await message.answer("✅ تنظیم خوش‌آمد ذخیره شد.")
+
+
+@dp.message(Command("lock"))
+@dp.message(Command("unlock"))
+async def lock_command(message: Message):
+    if not await require_admin(message): return
+    parts = (message.text or "").split(maxsplit=1)
+    key = parts[1].lower().strip() if len(parts) > 1 else ""
+    aliases = {"لینک": "links", "رسانه": "media", "فوروارد": "forward", "منشن": "mentions"}
+    key = aliases.get(key, key)
+    if key not in DEFAULT_GROUP["locks"]:
+        await message.answer("نوع قفل: links، media، forward، mentions")
+        return
+    enabled = message.text.split()[0].lower() == "/lock"
+    group_config(message.chat.id)["locks"][key] = enabled
+    await save_groups()
+    await message.answer(f"✅ قفل {key} {'فعال' if enabled else 'باز'} شد.")
+
+
+@dp.message(Command("filter"))
+async def filter_command(message: Message):
+    if not await require_admin(message): return
+    parts = (message.text or "").split(maxsplit=2)
+    if len(parts) < 3 or parts[1] not in {"add", "del", "حذف", "افزودن"}:
+        await message.answer("نمونه: /filter add کلمه یا /filter del کلمه")
+        return
+    cfg = group_config(message.chat.id)
+    word = parts[2].strip().lower()[:80]
+    if parts[1] in {"add", "افزودن"} and word not in cfg["filters"]:
+        cfg["filters"].append(word)
+    elif parts[1] in {"del", "حذف"}:
+        cfg["filters"] = [x for x in cfg["filters"] if x != word]
+    await save_groups()
+    await message.answer("✅ فیلترها به‌روزرسانی شدند.")
+
+
+async def moderate_command(message: Message, action: str):
+    if not await require_admin(message): return
+    user = await target_user(message)
+    if not user:
+        await message.answer("روی پیام کاربر ریپلای کن یا شناسهٔ عددی او را بنویس.")
+        return
+    uid = user.user.id if hasattr(user, "user") else user.id
     try:
-        tg_file = await bot.get_file(data["video_id"])
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp)
-            src = folder / "input.mp4"
-            await bot.download_file(tg_file.file_path, destination=src)
-            async with RENDER_SLOT:
-                output = await asyncio.to_thread(render_file, src, data["text"], folder, position)
-            await callback.message.answer_video(FSInputFile(str(output)), caption="✅ ویدیوت آماده شد!")
+        if action == "ban":
+            await bot.ban_chat_member(message.chat.id, uid)
+        elif action == "unban":
+            await bot.unban_chat_member(message.chat.id, uid, only_if_banned=True)
+        elif action == "mute":
+            from aiogram.types import ChatPermissions
+            await bot.restrict_chat_member(message.chat.id, uid, permissions=ChatPermissions(can_send_messages=False))
+        elif action == "unmute":
+            from aiogram.types import ChatPermissions
+            await bot.restrict_chat_member(message.chat.id, uid, permissions=ChatPermissions(can_send_messages=True, can_send_other_messages=True, can_add_web_page_previews=True))
+        elif action in {"warn", "unwarn"}:
+            warnings = group_config(message.chat.id)["warnings"]
+            current = int(warnings.get(str(uid), 0))
+            current = max(0, current + (1 if action == "warn" else -1))
+            warnings[str(uid)] = current
+            if current >= MAX_WARNINGS:
+                await bot.restrict_chat_member(message.chat.id, uid, permissions=__import__("aiogram.types", fromlist=["ChatPermissions"]).ChatPermissions(can_send_messages=False))
+                warnings[str(uid)] = 0
+                await message.answer("🚨 سقف اخطار تکمیل شد؛ کاربر موقتاً ساکت شد.")
+                await save_groups()
+                return
+            await save_groups()
+            await message.answer(f"⚠️ اخطارهای کاربر: {current}/{MAX_WARNINGS}")
+            return
+        await message.answer(f"✅ عملیات {action} انجام شد.")
+    except Exception as exc:
+        log.warning("moderation failed: %s", exc)
+        await message.answer("⚠️ دسترسی ربات کافی نیست یا عملیات برای این کاربر مجاز نیست.")
+
+
+for _command, _action in (("ban", "ban"), ("unban", "unban"), ("mute", "mute"), ("unmute", "unmute"), ("warn", "warn"), ("unwarn", "unwarn")):
+    dp.message.register(lambda m, a=_action: moderate_command(m, a), Command(_command))
+
+
+@dp.message(Command("del"))
+async def delete_reply(message: Message):
+    if not await require_admin(message): return
+    if not message.reply_to_message:
+        await message.answer("روی پیامی که باید حذف شود ریپلای کن.")
+        return
+    try:
+        await bot.delete_message(message.chat.id, message.reply_to_message.message_id)
+        await message.delete()
+        group_config(message.chat.id)["stats"]["deleted"] += 1
+        await save_groups()
     except Exception:
-        log.exception("Video processing failed")
-        await callback.message.answer("⚠️ پردازش ویدیو ناموفق بود. دوباره /edit رو بزن و یک ویدیو کوتاه امتحان کن.")
-    finally:
-        await status.delete()
-        await state.clear()
+        await message.answer("⚠️ حذف پیام ممکن نشد.")
+
+
+@dp.message(Command("purge"))
+async def purge(message: Message):
+    if not await require_admin(message): return
+    try: count = min(max(int((message.text or "").split()[1]), 1), 100)
+    except (ValueError, IndexError): count = 20
+    deleted = 0
+    for mid in range(message.message_id - count, message.message_id + 1):
+        try:
+            await bot.delete_message(message.chat.id, mid)
+            deleted += 1
+        except Exception:
+            pass
+    await message.answer(f"🧹 {deleted} پیام پاک شد.")
+
+
+async def on_new_member(message: Message):
+    cfg = group_config(message.chat.id)
+    if not cfg["welcome"]: return
+    for member in message.new_chat_members or []:
+        text = cfg["welcome_text"].replace("{name}", member.full_name)
+        await message.answer(text[:1000])
 
 
 @dp.message()
-async def fallback(message: Message):
-    await message.answer("برای شروع دکمه ساخت متن متحرک رو بزن یا /edit رو ارسال کن.", reply_markup=main_keyboard())
+async def moderation(message: Message):
+    if not is_group(message) or not message.from_user or await is_admin(message):
+        return
+    if message.new_chat_members:
+        await on_new_member(message)
+        return
+    cfg = group_config(message.chat.id)
+    text = message.text or message.caption or ""
+    violation = None
+    if cfg["locks"].get("links") and LINK_RE.search(text): violation = "لینک"
+    elif cfg["locks"].get("mentions") and MENTION_RE.search(text): violation = "منشن"
+    elif cfg["locks"].get("forward") and (message.forward_origin is not None): violation = "فوروارد"
+    elif cfg["locks"].get("media") and (message.photo or message.video or message.document or message.animation or message.audio or message.voice): violation = "رسانه"
+    elif any(word and word in text.casefold() for word in cfg["filters"]): violation = "کلمهٔ فیلترشده"
+    if not violation: return
+    try:
+        await message.delete()
+        cfg["stats"]["deleted"] += 1
+        await save_groups()
+        notice = await message.answer(f"🧹 پیام به‌دلیل {violation} حذف شد.")
+        await asyncio.sleep(4)
+        await notice.delete()
+    except Exception as exc:
+        log.debug("moderation delete failed: %s", exc)
 
 
 @app.on_event("startup")
-async def on_startup():
-    base_url = os.environ.get("RENDER_EXTERNAL_URL")
+async def startup():
+    base_url = os.getenv("RENDER_EXTERNAL_URL")
     if not base_url:
         raise RuntimeError("RENDER_EXTERNAL_URL is missing")
     await bot.set_webhook(base_url.rstrip("/") + WEBHOOK_PATH, drop_pending_updates=True)
 
 
 @app.on_event("shutdown")
-async def on_shutdown():
+async def shutdown():
     await bot.delete_webhook()
     await bot.session.close()
 
 
 @app.get("/health")
 async def health():
-    return {"ok": True}
+    return {"ok": True, "service": "negahban", "storage": "json"}
 
 
 async def process_update(update: Update):
@@ -307,15 +415,11 @@ async def process_update(update: Update):
 
 
 @app.post(WEBHOOK_PATH)
-async def telegram_webhook(request: Request):
+async def webhook(request: Request):
     try:
-        data = await request.json()
-        update = Update.model_validate(data, context={"bot": bot})
+        update = Update.model_validate(await request.json(), context={"bot": bot})
     except Exception as exc:
-        log.exception("Invalid webhook update")
         raise HTTPException(status_code=400, detail="Invalid update") from exc
-    # Answer Telegram immediately; slow video rendering must not hold the webhook request open,
-    # otherwise Telegram times out and re-delivers the same update.
     task = asyncio.create_task(process_update(update))
     BACKGROUND_TASKS.add(task)
     task.add_done_callback(BACKGROUND_TASKS.discard)

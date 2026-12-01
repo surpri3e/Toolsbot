@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: toolsbot-telegram
+    name: toolsbot-negahban
     runtime: docker
     plan: free
     region: frankfurt
@@ -10,5 +10,5 @@ services:
     envVars:
       - key: BOT_TOKEN
         sync: false
-      - key: MAX_VIDEO_MB
-        value: "20"
+      - key: MAX_WARNINGS
+        value: "3"
