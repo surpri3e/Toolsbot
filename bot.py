@@ -1,8 +1,10 @@
 import asyncio
+import json
 import logging
 import os
 import subprocess
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F
@@ -19,7 +21,11 @@ from bidi.algorithm import get_display
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 MAX_VIDEO_MB = int(os.getenv("MAX_VIDEO_MB", "100"))
+MAX_SECONDS = float(os.getenv("MAX_SECONDS", "45"))
+MAX_TEXT_CHARS = 180
+MAX_LINES = 5
 WEBHOOK_PATH = "/telegram/webhook"
+POSITIONS = {"top": 0.12, "mid": 0.5, "bot": 0.86}  # vertical anchor, fraction of frame height
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
@@ -31,6 +37,7 @@ app = FastAPI(title="Toolsbot")
 class EditVideo(StatesGroup):
     waiting_video = State()
     waiting_text = State()
+    waiting_position = State()
 
 
 def run(cmd):
@@ -41,42 +48,121 @@ def run(cmd):
         raise
 
 
-def render_overlay(text: str, width: int, height: int, folder: Path) -> Path:
+@lru_cache(maxsize=1)
+def find_font() -> str:
+    """Prefer Vazirmatn (best Persian look) when installed, else fall back to DejaVu."""
+    root = Path("/usr/share/fonts")
+    if root.exists():
+        for pattern in ("**/*azirmatn*Bold*.ttf", "**/*azirmatn*.ttf"):
+            hit = next(iter(sorted(root.glob(pattern))), None)
+            if hit:
+                log.info("Using font %s", hit)
+                return str(hit)
+    for name in ("DejaVuSans-Bold.ttf", "DejaVuSans.ttf"):
+        path = root / "truetype" / "dejavu" / name
+        if path.exists():
+            log.info("Using font %s", path)
+            return str(path)
+    raise RuntimeError("No usable font found (install fonts-dejavu-core)")
+
+
+def shape(text: str) -> str:
+    return get_display(arabic_reshaper.reshape(text))
+
+
+def wrap_text(text: str, font: ImageFont.FreeTypeFont, max_width: int) -> list[str]:
+    """Greedy word wrap on the logical string; each line is measured as it will be drawn."""
+    lines: list[str] = []
+    for paragraph in text.splitlines() or [""]:
+        words = paragraph.split()
+        current = ""
+        for word in words:
+            candidate = f"{current} {word}".strip()
+            if not current or font.getlength(shape(candidate)) <= max_width:
+                current = candidate
+            else:
+                lines.append(current)
+                current = word
+        lines.append(current)
+    return [line for line in lines if line.strip()] or [""]
+
+
+def render_overlay(text: str, width: int, height: int, folder: Path, position: str = "bot") -> Path:
+    """Full-frame transparent PNG with the text already placed (ffmpeg only adds motion)."""
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
-    shaped = get_display(arabic_reshaper.reshape(text))
-    font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-    font = ImageFont.truetype(font_path, max(24, min(64, width // 16)))
-    box = draw.textbbox((0, 0), shaped, font=font, stroke_width=2)
-    tw = box[2] - box[0]
-    x = max(8, (width - tw) // 2)
-    y = max(8, int(height * 0.78))
-    draw.text((x, y), shaped, font=font, fill=(255, 255, 255, 255),
-              stroke_width=3, stroke_fill=(0, 0, 0, 230))
+    max_text_width = int(width * 0.86)
+    size = max(26, min(72, width // 13))
+    while True:
+        font = ImageFont.truetype(find_font(), size)
+        lines = wrap_text(text, font, max_text_width)
+        widest = max(font.getlength(shape(line)) for line in lines)
+        if (widest <= max_text_width and len(lines) <= MAX_LINES) or size <= 26:
+            break
+        size -= 4
+    lines = lines[:MAX_LINES]  # only reached when even the smallest font cannot fit the text
+
+    line_height = int(size * 1.5)
+    block_height = line_height * len(lines)
+    anchor = POSITIONS.get(position, POSITIONS["bot"])
+    if position == "bot":
+        top = int(height * anchor) - block_height
+    elif position == "mid":
+        top = int(height * anchor) - block_height // 2
+    else:
+        top = int(height * anchor)
+    top = max(8, min(top, height - block_height - 8))
+
+    stroke = max(3, size // 14)
+    for i, line in enumerate(lines):
+        shaped = shape(line)
+        box = draw.textbbox((0, 0), shaped, font=font, stroke_width=stroke)
+        x = (width - (box[2] - box[0])) // 2 - box[0]
+        draw.text((x, top + i * line_height), shaped, font=font, fill=(255, 255, 255, 255),
+                  stroke_width=stroke, stroke_fill=(0, 0, 0, 235))
     path = folder / "overlay.png"
     image.save(path, optimize=True)
     return path
 
 
-def render_file(src: Path, text: str, folder: Path) -> Path:
-    out = folder / "output.mp4"
-    probe = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0",
-         "-show_entries", "stream=width,height:format=duration",
-         "-of", "default=noprint_wrappers=1", str(src)],
+def probe_video(src: Path) -> tuple[int, int, float]:
+    """Return displayed (width, height, duration), accounting for phone rotation metadata."""
+    raw = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-of", "json",
+         "-show_entries", "stream=width,height:stream_side_data=rotation:stream_tags=rotate:format=duration",
+         str(src)],
         check=True, capture_output=True, text=True, timeout=30
     ).stdout
-    vals = dict(line.split("=", 1) for line in probe.strip().splitlines() if "=" in line)
-    width, height = int(vals["width"]), int(vals["height"])
-    duration = min(45.0, float(vals.get("duration", "10")))
-    overlay = render_overlay(text[:180], width, height, folder)
+    info = json.loads(raw)
+    stream = info["streams"][0]
+    width, height = int(stream["width"]), int(stream["height"])
+    rotation = 0.0
+    for side in stream.get("side_data_list", []):
+        if "rotation" in side:
+            rotation = float(side["rotation"])
+    if not rotation and "rotate" in stream.get("tags", {}):
+        rotation = float(stream["tags"]["rotate"])
+    if int(abs(rotation)) % 180 == 90:
+        width, height = height, width
+    try:
+        duration = float(info.get("format", {}).get("duration", 10))
+    except (TypeError, ValueError):
+        duration = 10.0
+    return width, height, duration
+
+
+def render_file(src: Path, text: str, folder: Path, position: str = "bot") -> Path:
+    out = folder / "output.mp4"
+    width, height, duration = probe_video(src)
+    duration = min(MAX_SECONDS, duration)
+    overlay = render_overlay(text[:MAX_TEXT_CHARS], width, height, folder, position)
+    # Entrance: slides up from below with ease-out while fading in, then floats gently.
+    motion = "5*sin(2*PI*t)+70*pow(max(0\\,1-t/0.7)\\,2)"
     run([
         "ffmpeg", "-y", "-i", str(src), "-loop", "1", "-i", str(overlay),
         "-filter_complex",
         "[1:v]format=rgba,fade=t=in:st=0:d=0.7:alpha=1[ov];"
-        # The overlay PNG is full-frame and the text is already drawn at 78% height,
-        # so only a small vertical bob is applied here (not another H*0.78 offset).
-        "[0:v][ov]overlay=x=0:y='5*sin(2*PI*t)':shortest=1:format=auto,format=yuv420p[out]",
+        f"[0:v][ov]overlay=x=0:y='{motion}':shortest=1:format=auto,format=yuv420p[out]",
         # Map the filtered stream explicitly; "-map 0:v:0" would use the raw input and drop the text.
         "-map", "[out]", "-map", "0:a?", "-c:v", "libx264",
         "-preset", "ultrafast", "-crf", "26", "-threads", "1",
@@ -91,6 +177,14 @@ def main_keyboard():
         [InlineKeyboardButton(text="🎬 ساخت متن متحرک", callback_data="make_edit")],
         [InlineKeyboardButton(text="✨ راهنمای استفاده", callback_data="help")]
     ])
+
+
+def position_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="⬆️ بالا", callback_data="pos:top"),
+        InlineKeyboardButton(text="⏺ وسط", callback_data="pos:mid"),
+        InlineKeyboardButton(text="⬇️ پایین", callback_data="pos:bot"),
+    ]])
 
 
 @dp.message(CommandStart())
@@ -112,7 +206,10 @@ async def start_edit_callback(callback, state: FSMContext):
 
 @dp.callback_query(F.data == "help")
 async def help_callback(callback):
-    await callback.message.answer("برای شروع، دکمه «ساخت متن متحرک» رو بزن؛ بعد ویدیو و سپس متن رو بفرست.")
+    await callback.message.answer(
+        "برای شروع، دکمه «ساخت متن متحرک» رو بزن؛ بعد ویدیو، سپس متن و در آخر جای متن "
+        f"(بالا/وسط/پایین) رو انتخاب کن. ویدیوهای بلندتر از {int(MAX_SECONDS)} ثانیه کوتاه می‌شن."
+    )
     await callback.answer()
 
 
@@ -146,19 +243,30 @@ async def receive_document(message: Message, state: FSMContext):
 
 @dp.message(EditVideo.waiting_text, F.text)
 async def receive_text(message: Message, state: FSMContext):
+    await state.update_data(text=message.text)
+    await state.set_state(EditVideo.waiting_position)
+    await message.answer("📍 متن کجای ویدیو باشه؟", reply_markup=position_keyboard())
+
+
+@dp.callback_query(EditVideo.waiting_position, F.data.startswith("pos:"))
+async def receive_position(callback, state: FSMContext):
+    position = callback.data.split(":", 1)[1]
+    if position not in POSITIONS:
+        position = "bot"
+    await callback.answer()
     data = await state.get_data()
-    status = await message.answer("🎬 دارم ویدیوت رو آماده می‌کنم…")
+    status = await callback.message.answer("🎬 دارم ویدیوت رو آماده می‌کنم…")
     try:
         tg_file = await bot.get_file(data["video_id"])
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             src = folder / "input.mp4"
             await bot.download_file(tg_file.file_path, destination=src)
-            output = await asyncio.to_thread(render_file, src, message.text, folder)
-            await message.answer_video(FSInputFile(str(output)), caption="✅ ویدیوت آماده شد!")
+            output = await asyncio.to_thread(render_file, src, data["text"], folder, position)
+            await callback.message.answer_video(FSInputFile(str(output)), caption="✅ ویدیوت آماده شد!")
     except Exception:
         log.exception("Video processing failed")
-        await message.answer("⚠️ پردازش ویدیو ناموفق بود. دوباره /edit رو بزن و یک ویدیو کوتاه امتحان کن.")
+        await callback.message.answer("⚠️ پردازش ویدیو ناموفق بود. دوباره /edit رو بزن و یک ویدیو کوتاه امتحان کن.")
     finally:
         await status.delete()
         await state.clear()
