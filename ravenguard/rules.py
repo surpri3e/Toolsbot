@@ -85,6 +85,8 @@ def media_kinds(msg):
         kinds.add("contact")
     if msg.get("location") or msg.get("venue"):
         kinds.add("location")
+    if msg.get("poll"):
+        kinds.add("poll")
     return kinds
 
 
@@ -116,3 +118,69 @@ def in_window(now_min, start_min, end_min):
     if start_min < end_min:
         return start_min <= now_min < end_min
     return now_min >= start_min or now_min < end_min
+
+
+# ---------------------------------------------------------------- smart checks
+_PHONE = re.compile(r"(?<!\d)(?:\+?98|0)?9\d{9}(?!\d)|(?<!\d)\+\d{10,14}(?!\d)")
+_FOREIGN = re.compile("[\u0400-\u04ff\u0900-\u097f\u0e00-\u0e7f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
+_TOKEN = re.compile(r"[^\s<>()\[\]«»،؛]+")
+
+
+def has_phone(norm_text):
+    """An Iranian mobile number or an international +number, even when written with spaces or dashes."""
+    return bool(_PHONE.search(re.sub(r"(?<=\d)[\s\-.]+(?=\d)", "", norm_text)))
+
+
+def has_foreign(text):
+    """Three or more Cyrillic / Chinese / Japanese / Korean / Thai / Devanagari letters (typical spam scripts)."""
+    return len(_FOREIGN.findall(text or "")) >= 3
+
+
+def count_emoji(msg, text):
+    n = sum(1 for e in entities(msg) if e.get("type") == "custom_emoji")
+    for ch in text or "":
+        o = ord(ch)
+        if 0x1F3FB <= o <= 0x1F3FF:  # skin-tone modifiers are not separate emoji
+            continue
+        if 0x1F000 <= o <= 0x1FAFF or 0x2600 <= o <= 0x27BF or 0x2B00 <= o <= 0x2BFF:
+            n += 1
+    return n
+
+
+def site_key(raw):
+    """Reduce a link or domain to 'example.com' or 't.me/name' so it can be compared with the allow-list."""
+    t = (raw or "").strip().casefold()
+    t = re.sub(r"^[a-z][a-z0-9+.-]*://", "", t).lstrip("@")
+    t = t.split("?", 1)[0].split("#", 1)[0]
+    if t.startswith("www."):
+        t = t[4:]
+    host, _, path = t.partition("/")
+    if host in ("t.me", "telegram.me", "telegram.dog"):
+        first = path.split("/", 1)[0].lstrip("+")
+        return "t.me/" + first if first else "t.me"
+    return host
+
+
+def link_keys(msg, norm_text):
+    keys = set()
+    for e in entities(msg):
+        if e.get("type") == "text_link" and e.get("url"):
+            keys.add(site_key(e["url"]))
+    for tok in _TOKEN.findall(norm_text):
+        if LINK_RE.search(tok):
+            keys.add(site_key(tok.rstrip(".,!?:;")))
+    return keys
+
+
+def link_allowed(key, allowed):
+    for a in allowed:
+        a = site_key("t.me/" + a.strip()[1:] if a.strip().startswith("@") else a)
+        if key == a or (not a.startswith("t.me") and key.endswith("." + a)):
+            return True
+    return False
+
+
+def all_links_allowed(msg, norm_text, allowed):
+    """True when the message has links and every one of them is on the allow-list."""
+    keys = link_keys(msg, norm_text)
+    return bool(keys) and all(link_allowed(k, allowed) for k in keys)

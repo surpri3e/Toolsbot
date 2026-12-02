@@ -124,6 +124,7 @@ def main():
                 time.sleep(min(30, 3 * attempt))
         store.ensure_loaded()
         sched.every(30, guard.night_tick)
+        sched.every(30, guard.schedule_tick)
         sched.every(300, guard.sweep)
         sched.every(int(os.getenv("SAVE_EVERY", "60")), store.flush)
 

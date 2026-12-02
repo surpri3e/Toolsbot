@@ -19,8 +19,26 @@ TITLES = {
     "flood": "🌊 <b>ضداسپم</b>", "new": "🚪 <b>ورودی‌ها</b>",
     "welcome": "👋 <b>خوش‌آمد و قوانین</b>", "filters": "🔤 <b>فیلتر کلمات</b>",
     "night": "🌙 <b>حالت شب</b>", "channel": "📢 <b>عضویت اجباری</b>", "log": "🧾 <b>گزارش مدیران</b>",
-    "stats": "📊 <b>آمار</b>",
+    "stats": "📊 <b>آمار</b>", "smart": "🧠 <b>محافظت هوشمند</b>", "replies": "💬 <b>پاسخ‌های خودکار</b>",
+    "schedule": "⏰ <b>پیام‌های زمان‌بندی‌شده</b>",
 }
+PRESET_NAMES = {"low": "ملایم", "mid": "متوسط", "high": "سخت"}
+CAPTCHA_NAMES = {"button": "دکمه", "math": "ریاضی", "emoji": "ایموجی"}
+
+
+def security_score(s):
+    """A 0-100 gauge of how many protections are on; shown on the main menu so admins see gaps at a glance."""
+    L = s["locks"]
+    pts = (15 * bool(s["wave"]) + 10 * bool(s["raid"]) + 15 * bool(s["flood"]) + 20 * bool(s["captcha"])
+           + (5 if s["captcha_mode"] != "button" else 0) * bool(s["captcha"]) + 10 * bool(s["newbie"])
+           + 5 * bool(s["profile"]) + 10 * bool(L["link"]) + 5 * bool(L["bot_add"]) + 5 * bool(L["phone"])
+           + 5 * bool(L["foreign"]))
+    return min(100, pts)
+
+
+def _gauge(score):
+    full = round(score / 10)
+    return "▰" * full + "▱" * (10 - full)
 
 
 def fa(n):
@@ -59,19 +77,26 @@ def render(menu, s):
     if menu == "main":
         active = sum(1 for v in s["locks"].values() if v)
         on = lambda v: "🟢" if v else "⚪"  # noqa: E731
-        body = (f"🔒 قفل‌های فعال: <b>{fa(active)}</b> از {fa(len(s['locks']))}\n"
+        score = security_score(s)
+        body = (f"🛡 امتیاز امنیت: <b>{fa(score)}٪</b>  {_gauge(score)}\n\n"
+                f"🔒 قفل‌های فعال: <b>{fa(active)}</b> از {fa(len(s['locks']))}\n"
                 f"{on(s['captcha'])} کپچا   {on(s['flood'])} ضدفلود   {on(s['wave'])} ضدموج   {on(s['raid'])} ضدحمله\n"
                 f"{on(s['night'])} حالت شب   {on(s['force_channel'])} عضویت اجباری   {on(s['log_chat'])} گزارش\n"
-                f"🔤 کلمات فیلتر: <b>{fa(len(s['filters']))}</b>"
+                f"🔤 فیلتر: <b>{fa(len(s['filters']))}</b>   💬 پاسخ: <b>{fa(len(s['replies']))}</b>   "
+                f"⏰ زمان‌بندی: <b>{fa(len(s['schedules']))}</b>"
                 + ("\n\n🚨 <b>قفل اضطراری فعال است</b>" if s.get("lockdown") else ""))
         rows = [
             [btn("🔒 قفل‌ها", "p:locks", P), btn("⚠️ اخطار", "p:warn", P)],
             [btn("🌊 ضداسپم", "p:flood", P), btn("🚪 ورودی‌ها", "p:new", P)],
-            [btn("👋 خوش‌آمد", "p:welcome", P), btn("🔤 فیلتر", "p:filters", P)],
-            [btn("🌙 حالت شب", "p:night", P), btn("📢 کانال", "p:channel", P)],
-            [btn("🧾 گزارش", "p:log", P), btn("📊 آمار", "p:stats", P)],
+            [btn("🧠 هوشمند", "p:smart", P), btn("💬 پاسخ‌ها", "p:replies", P)],
+            [btn("⏰ زمان‌بندی", "p:schedule", P), btn("🔤 فیلتر", "p:filters", P)],
+            [btn("👋 خوش‌آمد", "p:welcome", P), btn("🌙 حالت شب", "p:night", P)],
+            [btn("📢 کانال", "p:channel", P), btn("🧾 گزارش", "p:log", P)],
+            [btn("📊 آمار", "p:stats", P), btn("📖 راهنما", "p:help")],
+            [btn("⚡ سطح امنیت با یک دکمه:", "noop")],
+            [btn("🟢 ملایم", "x:preset_low", G), btn("🟡 متوسط", "x:preset_mid", P), btn("🔴 سخت", "x:preset_high", R)],
             [btn("🚨 قفل گروه", "x:lockdown", R), btn("✅ بازکردن", "x:unlock", G)],
-            [btn("📖 راهنما", "p:help"), btn("✖️ بستن", "p:close", R)],
+            [btn("✖️ بستن", "p:close", R)],
         ]
     elif menu == "locks":
         body = "هر دکمه یک قفل را روشن (🟢) یا خاموش (⚪) می‌کند. پیام ممنوع از اعضای عادی پاک می‌شود."
@@ -125,7 +150,15 @@ def render(menu, s):
         body = ("افزودن: <code>افزودن فیلتر کلمه</code>\nحذف: <code>حذف فیلتر کلمه</code>\n\n"
                 + ("، ".join(html.escape(w) for w in words) if words else "هنوز کلمه‌ای ثبت نشده.")
                 + (f"\n… و {fa(len(s['filters']) - 25)} مورد دیگر" if len(s["filters"]) > 25 else ""))
-        rows = [_back()]
+        pair = []
+        for i, w in enumerate(s["filters"][:10]):
+            pair.append(btn("🗑 " + w[:9], f"d:f:{i}", R))
+            if len(pair) == 2:
+                rows.append(pair)
+                pair = []
+        if pair:
+            rows.append(pair)
+        rows.append(_back())
     elif menu == "night":
         body = (f"ساعت‌های شب: <b>{fa(s['night_start'])}</b> تا <b>{fa(s['night_end'])}</b> (به وقت ایران)\n"
                 "تنظیم: <code>حالت شب ۲۳:۳۰ ۰۷:۳۰</code>\nدر این بازه فقط ادمین‌ها می‌توانند پیام بدهند.")
@@ -140,6 +173,50 @@ def render(menu, s):
         body = (f"گروه یا کانال گزارش: <b>{cur}</b>\nتنظیم: <code>تنظیم لاگ شناسه</code> (شناسه را «شناسه» می‌دهد)\n"
                 "خاموش: <code>تنظیم لاگ خاموش</code>\nبن، سکوت، حمله و گزارش اعضا اینجا ثبت می‌شود.")
         rows = [_back()]
+    elif menu == "smart":
+        links = "، ".join(html.escape(k) for k in s["link_allow"][:15]) or "—"
+        body = ("<b>بررسی نام تازه‌وارد:</b> اگر اسم یا یوزرنیم لینک، شماره یا کلمه‌ی فیلترشده داشته باشد، اخراج می‌شود.\n"
+                "<b>نوع کپچا:</b> دکمه، سوال ریاضی یا انتخاب ایموجی (ریاضی و ایموجی را ربات‌های اسپم نمی‌توانند ساده بزنند).\n"
+                "<b>قفل‌های هوشمند</b> (شماره تلفن، ایموجی انبوه، زبان خارجی، نظرسنجی) در منوی قفل‌ها هستند.\n\n"
+                f"🔗 <b>لینک‌های مجاز:</b> {links}\nافزودن: <code>لینک مجاز example.com</code> یا <code>لینک مجاز @کانال</code>")
+        rows = [_toggle(s, "profile", "بررسی نام تازه‌وارد"),
+                [btn(f"🧩 نوع کپچا: {CAPTCHA_NAMES.get(s['captcha_mode'], 'دکمه')} (تغییر)", "a:captcha_mode", P)]]
+        rows += _num(s, "max_emoji", "سقف ایموجی در پیام")
+        pair = []
+        for i, k in enumerate(s["link_allow"][:8]):
+            pair.append(btn("🗑 " + k[:11], f"d:l:{i}", R))
+            if len(pair) == 2:
+                rows.append(pair)
+                pair = []
+        if pair:
+            rows.append(pair)
+        rows.append(_back())
+    elif menu == "replies":
+        lines = [f"{fa(n)}. <b>{html.escape(e['k'])}</b> ← {html.escape(e['r'][:50])}" for n, e in enumerate(s["replies"][:10], 1)]
+        body = ("وقتی پیامی شامل کلمه‌ی کلیدی باشد، ربات جواب ثابت می‌دهد (هر کلمه حداکثر هر ۳۰ ثانیه).\n"
+                "افزودن: <code>افزودن پاسخ قیمت = متن پاسخ</code>\n\n" + ("\n".join(lines) or "هنوز پاسخی ثبت نشده."))
+        pair = []
+        for i, e in enumerate(s["replies"][:10]):
+            pair.append(btn("🗑 " + e["k"][:9], f"d:r:{i}", R))
+            if len(pair) == 2:
+                rows.append(pair)
+                pair = []
+        if pair:
+            rows.append(pair)
+        rows.append(_back())
+    elif menu == "schedule":
+        lines = [f"{fa(n)}. <b>{fa(e['t'])}</b> ← {html.escape(e['text'][:50])}" for n, e in enumerate(s["schedules"], 1)]
+        body = ("هر روز در ساعت تعیین‌شده (به وقت ایران) یک پیام ثابت ارسال می‌شود؛ مناسب قوانین، تبلیغ یا یادآوری.\n"
+                "افزودن: <code>افزودن زمانبندی 21:00 متن پیام</code>\n\n" + ("\n".join(lines) or "هنوز پیامی ثبت نشده."))
+        pair = []
+        for i, e in enumerate(s["schedules"]):
+            pair.append(btn(f"🗑 {fa(e['t'])}", f"d:s:{i}", R))
+            if len(pair) == 2:
+                rows.append(pair)
+                pair = []
+        if pair:
+            rows.append(pair)
+        rows.append(_back())
     elif menu == "stats":
         st = s["stats"]
         body = (f"👥 عضو جدید: <b>{fa(st['joins'])}</b>\n🗑 پیام پاک‌شده: <b>{fa(st['deleted'])}</b>\n"
@@ -172,7 +249,7 @@ HELP_PAGES = {
     "locks": ("🔒 قفل‌ها", "قفل‌ها", (
         "هر قفل یک نوع پیام را از اعضای عادی پاک می‌کند. ادمین‌ها و مورداعتمادها معاف‌اند.\n\n"
         "لینک · فوروارد · منشن · هشتگ · عکس · ویدیو · ویس · استیکر · گیف · فایل · مخاطب · مکان · دستور · "
-        "طولانی · انبوه‌منشن · ورود ربات · پیام سرویس\n\n"
+        "طولانی · انبوه‌منشن · ورود ربات · پیام سرویس · شماره تلفن · ایموجی انبوه · زبان خارجی · نظرسنجی\n\n"
         "<code>قفل لینک</code> · <code>بازکردن لینک</code>\n"
         "<code>قفل همه</code> · <code>بازکردن همه</code>\n"
         "سقف طول پیام و تعداد منشن از «پنل ← قفل‌ها» تنظیم می‌شود. اگر «اخطار برای قفل‌ها» روشن باشد، هر پیام ممنوع یک اخطار هم می‌گیرد.")),
@@ -188,11 +265,31 @@ HELP_PAGES = {
         "این برای اسپم هماهنگ گروه‌های بزرگ ساخته شده است.\n\n"
         "تنظیم: «پنل ← ضداسپم».")),
     "join": ("🚪 ورودی‌ها", "ورودی‌ها و کپچا", (
-        "<b>کپچا:</b> تازه‌وارد ساکت می‌شود تا دکمه‌ی «من ربات نیستم» را بزند؛ اگر نزند در مهلت تعیین‌شده اخراج می‌شود.\n"
+        "<b>کپچا:</b> تازه‌وارد ساکت می‌شود تا تأیید کند؛ اگر نکند در مهلت تعیین‌شده اخراج می‌شود. "
+        "سه نوع دارد: دکمه، سوال ریاضی، انتخاب ایموجی (<code>حالت کپچا ریاضی</code>). در ریاضی و ایموجی یک اشتباه بخشیده می‌شود.\n"
         "<b>ضدحمله:</b> اگر در مدت کوتاه تعداد زیادی عضو بیاید، کپچا خودکار ۱۰ دقیقه برای همه فعال می‌شود. "
         "دستی: <code>ضدحمله روشن</code> · <code>ضدحمله خاموش</code>\n"
         "<b>قفل موقت:</b> تازه‌واردها چند دقیقه‌ی اول لینک و فایل نمی‌فرستند.\n"
         "<b>قفل «ورود ربات»:</b> اگر عضوی ربات اضافه کند، ربات حذف می‌شود.")),
+    "smart": ("🧠 هوشمند", "محافظت هوشمند", (
+        "<b>قفل‌های هوشمند</b> (در منوی قفل‌ها): شماره تلفن (حتی با فاصله و خط‌تیره)، ایموجی انبوه (سقف قابل تنظیم)، "
+        "زبان خارجی (چینی، روسی، هندی، تایلندی و ...) و نظرسنجی.\n\n"
+        "<b>بررسی نام تازه‌وارد:</b> اسم یا یوزرنیمی که لینک، شماره یا کلمه‌ی فیلترشده دارد، اخراج می‌شود.\n\n"
+        "<b>لینک‌های مجاز:</b> با قفل لینک روشن، این لینک‌ها پاک نمی‌شوند:\n"
+        "<code>لینک مجاز example.com</code> · <code>لینک مجاز @کانال</code>\n"
+        "<code>حذف لینک مجاز example.com</code> · <code>لینک‌های مجاز</code>\n\n"
+        "<b>سطح امنیت:</b> سه دکمه‌ی آماده در پنل (ملایم، متوسط، سخت) که چند تنظیم را یک‌جا می‌چینند؛ "
+        "با دستور: <code>سطح امنیت متوسط</code>")),
+    "replies": ("💬 پاسخ‌ها", "پاسخ‌های خودکار", (
+        "وقتی پیامی کلمه‌ی کلیدی داشته باشد، ربات جواب ثابت می‌دهد (مثل «قیمت»، «ادمین»، «ساعت کاری»).\n\n"
+        "<code>افزودن پاسخ قیمت = قیمت‌ها در کانال است</code>\n"
+        "<code>حذف پاسخ قیمت</code> (یا شماره) · <code>پاسخ‌ها</code>\n\n"
+        "در متن پاسخ <code>{name}</code> نام کاربر می‌شود. هر کلمه حداکثر هر ۳۰ ثانیه جواب می‌دهد تا گروه شلوغ نشود.")),
+    "schedule": ("⏰ زمان‌بندی", "پیام‌های زمان‌بندی‌شده", (
+        "هر روز در ساعت تعیین‌شده (به وقت ایران) یک پیام ثابت در گروه ارسال می‌شود؛ مناسب قوانین، تبلیغ و یادآوری.\n\n"
+        "<code>افزودن زمانبندی 21:00 قوانین را رعایت کنید</code>\n"
+        "<code>حذف زمانبندی ۱</code> · <code>زمانبندی‌ها</code>\n\n"
+        "حداکثر ۱۰ پیام. اگر ربات ساعت ارسال خاموش بوده باشد، بیش از نیم‌ساعت دیرتر ارسال نمی‌شود.")),
     "welcome": ("👋 خوش‌آمد", "خوش‌آمد و قوانین", (
         "<code>تنظیم خوشامد سلام {name} به {group}</code> — متن خوش‌آمد (و روشن شدنش)\n"
         "<code>تنظیم قوانین متن قوانین</code> — ثبت قوانین\n"
@@ -226,12 +323,13 @@ HELP_PAGES = {
     "all": ("📜 همه‌ی دستورها", "فهرست کامل", (
         "<b>ریپلای:</b> اخطار · حذف اخطار · سکوت [دقیقه] · رفع سکوت · بن · رفع بن · اخراج · حذف · پاکسازی · مدیریت · اطلاعات · اعتماد · حذف اعتماد · گزارش\n\n"
         "<b>تنظیمات:</b> پنل · قفل X · بازکردن X · قفل گروه · بازکردن گروه · افزودن فیلتر · حذف فیلتر · فیلترها · "
-        "تنظیم خوشامد · تنظیم قوانین · تنظیم کانال · تنظیم لاگ · حالت شب · ضدحمله · سقف اخطار · آمار\n\n"
+        "تنظیم خوشامد · تنظیم قوانین · تنظیم کانال · تنظیم لاگ · حالت شب · ضدحمله · سقف اخطار · حالت کپچا · سطح امنیت · "
+        "لینک مجاز · حذف لینک مجاز · افزودن پاسخ · حذف پاسخ · افزودن زمانبندی · حذف زمانبندی · آمار\n\n"
         "<b>همه:</b> قوانین · راهنما · شناسه · گزارش (ریپلای)\n\n"
         "نیازی به / نیست؛ نسخه‌ی انگلیسی (مثل /ban) هم کار می‌کند.")),
 }
-HELP_ORDER = ("members", "locks", "warn", "spam", "join", "welcome", "filter", "night", "channel", "log", "emergency",
-              "trust", "all")
+HELP_ORDER = ("members", "locks", "warn", "spam", "join", "smart", "replies", "schedule", "welcome", "filter", "night",
+              "channel", "log", "emergency", "trust", "all")
 
 
 def render_help(page="main"):

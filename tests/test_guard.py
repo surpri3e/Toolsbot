@@ -744,5 +744,176 @@ class PersianUITests(Base):
         self.assertEqual(len(self.tg.of("editMessageText")), 1)
 
 
+class SmartFeatureTests(Base):
+    def cb(self, uid, data, mid=77):
+        self.g.handle_update({"callback_query": {"id": "c", "from": {"id": uid, "first_name": "x"}, "data": data,
+                                                 "message": {"message_id": mid, "chat": {"id": CID, "type": "supergroup"}}}})
+
+    def test_link_allow_list(self):
+        self.s["locks"]["link"] = True
+        self.send(1, "لینک مجاز example.com")
+        self.send(1, "لینک مجاز @mych")
+        self.assertEqual(self.s["link_allow"], ["example.com", "t.me/mych"])
+        ok = self.send(5, "ببین https://www.example.com/a و t.me/mych")
+        sub = self.send(5, "ببین blog.example.com")
+        bad = self.send(5, "ببین https://example.com و t.me/spam")
+        mixed = self.send(5, "t.me/other")
+        self.assertEqual(self.deleted(), [bad["message_id"], mixed["message_id"]])
+        self.assertNotIn(ok["message_id"], self.deleted())
+        self.assertNotIn(sub["message_id"], self.deleted())
+        self.send(1, "حذف لینک مجاز example.com")
+        self.assertEqual(self.s["link_allow"], ["t.me/mych"])
+
+    def test_phone_emoji_foreign_poll_locks(self):
+        for k in ("phone", "emoji", "foreign", "poll"):
+            self.s["locks"][k] = True
+        self.s["max_emoji"] = 5
+        bad = [self.send(5, "تماس بگیرید ۰۹۱۲ ۳۴۵ ۶۷۸۹")["message_id"], self.send(5, "call +44 7911 123456")["message_id"],
+               self.send(5, "😀" * 6)["message_id"], self.send(5, "你好你好 买买买")["message_id"],
+               self.send(5, "привет всем")["message_id"], self.send(5, None, poll={"id": "1"})["message_id"]]
+        good = [self.send(5, "قیمت 12500000 تومان")["message_id"], self.send(5, "😀" * 5)["message_id"],
+                self.send(5, "سلام happy new year")["message_id"], self.send(5, "شماره‌ی سفارش 123456")["message_id"]]
+        self.assertEqual(self.deleted(), bad)
+        self.assertFalse(set(good) & set(self.deleted()))
+
+    def test_profile_check_kicks_advertising_names(self):
+        self.s["profile"] = True
+        spam = {"id": 60, "first_name": "فروش ویژه t.me/spamch", "is_bot": False}
+        self.g.handle_update({"chat_member": {"chat": {"id": CID, "type": "supergroup", "title": "G"}, "from": spam,
+                                              "old_chat_member": {"status": "left", "user": spam},
+                                              "new_chat_member": {"status": "member", "user": spam}}})
+        self.assertEqual([p["user_id"] for p in self.tg.of("banChatMember")], [60])
+        self.assertEqual([p["user_id"] for p in self.tg.of("unbanChatMember")], [60])
+        self.tg.clear()
+        self.g.handle_update(self.join_update(61))  # normal name
+        self.assertEqual(self.tg.of("banChatMember"), [])
+
+    def quiz(self, mode, uid=70):
+        self.s["captcha"], self.s["captcha_mode"] = True, mode
+        self.g.handle_update(self.join_update(uid))
+        sent = [p for p in self.tg.of("sendMessage") if "reply_markup" in p][-1]
+        buttons = sent["reply_markup"]["inline_keyboard"][0]
+        right, wrong = [], []
+        for b in buttons:
+            _, u, ts, sig, ans = b["callback_data"].split(":")
+            (right if sig == self.g.sign(CID, int(u), int(ts), "ok" + ans) else wrong).append(b["callback_data"])
+        return sent, (right[0] if right else None), wrong
+
+    def press(self, uid, data):
+        self.g.handle_update({"callback_query": {"id": "q", "from": {"id": uid, "first_name": "x"}, "data": data,
+                                                 "message": {"message_id": 5000, "chat": {"id": CID, "type": "supergroup",
+                                                                                              "title": "G"}}}})
+
+    def test_math_and_emoji_captcha(self):
+        for uid, mode in ((70, "math"), (74, "emoji")):
+            self.tg.clear()
+            sent, right, wrong = self.quiz(mode, uid)
+            self.assertEqual((len(sent["reply_markup"]["inline_keyboard"][0]), right is not None, len(wrong)), (4, True, 3))
+            self.assertIn("بزنید" if mode == "emoji" else "؟", sent["text"])
+            self.press(uid, wrong[0])  # first mistake is forgiven
+            self.assertEqual(self.tg.of("banChatMember"), [])
+            self.assertEqual(len(self.tg.of("restrictChatMember")), 1)
+            self.press(uid, right)
+            self.assertEqual(self.tg.of("restrictChatMember")[-1]["permissions"], FULL_PERMS)
+        self.assertEqual(self.s["stats"]["captcha_pass"], 2)
+
+    def test_captcha_two_wrong_answers_kick_and_forged_answers_fail(self):
+        sent, right, wrong = self.quiz("math", 71)
+        self.press(71, wrong[0])
+        self.press(71, wrong[1])
+        self.assertEqual([p["user_id"] for p in self.tg.of("banChatMember")], [71])
+        self.assertEqual(self.s["stats"]["captcha_fail"], 1)
+        self.tg.clear()
+        sent, right, wrong = self.quiz("math", 72)
+        parts = right.split(":")
+        forged = ":".join(parts[:3] + ["abcdef012345", parts[4]])
+        self.press(72, forged)
+        self.press(72, right.replace(parts[4], str(int(parts[4]) + 1)))  # same signature, different answer
+        self.press(73, right)  # someone else's button
+        self.assertEqual(len(self.tg.of("restrictChatMember")), 1)  # still muted
+        self.assertTrue(all(p.get("show_alert") for p in self.tg.of("answerCallbackQuery")))
+
+    def test_captcha_mode_command_and_button(self):
+        self.send(1, "حالت کپچا ریاضی")
+        self.assertEqual(self.s["captcha_mode"], "math")
+        self.cb(1, "a:captcha_mode")
+        self.assertEqual(self.s["captcha_mode"], "emoji")
+        self.cb(1, "a:captcha_mode")
+        self.assertEqual(self.s["captcha_mode"], "button")
+
+    def test_auto_reply(self):
+        self.send(1, "افزودن پاسخ قیمت = قیمت‌ها <b>در</b> کانال است {name}")
+        self.assertEqual(self.s["replies"][0]["k"], "قیمت")
+        self.tg.clear()
+        m = self.send(5, "سلام قیمت این چنده؟")
+        sent = self.tg.of("sendMessage")[0]
+        self.assertIn("&lt;b&gt;", sent["text"])
+        self.assertIn("U5", sent["text"])
+        self.assertEqual(sent["reply_parameters"]["message_id"], m["message_id"])
+        self.send(6, "قیمت؟")  # cool-down: no second answer within 30 s
+        self.assertEqual(len(self.tg.of("sendMessage")), 1)
+        self.clk.advance(31)
+        self.send(6, "قیمت؟")
+        self.assertEqual(len(self.tg.of("sendMessage")), 2)
+        self.send(1, "حذف پاسخ ۱")
+        self.assertEqual(self.s["replies"], [])
+
+    def test_auto_reply_skipped_for_deleted_messages(self):
+        self.s["locks"]["link"] = True
+        self.send(1, "افزودن پاسخ سلام = علیک")
+        self.tg.clear()
+        self.send(5, "سلام t.me/spam")
+        self.assertEqual(self.tg.of("sendMessage"), [])
+
+    def test_scheduled_messages(self):
+        self.send(1, "افزودن زمانبندی ۲۱:۰۰ قوانین را رعایت کنید")
+        self.assertEqual((self.s["schedules"][0]["t"], len(self.s["schedules"])), ("21:00", 1))
+        self.tg.clear()
+        base = (T0 // 86400) * 86400
+        self.clk.t = base + 17 * 3600 + 29 * 60  # 20:59 Tehran
+        self.g.schedule_tick()
+        self.assertEqual(self.tg.of("sendMessage"), [])
+        self.clk.t = base + 17 * 3600 + 31 * 60  # 21:01 Tehran
+        self.g.schedule_tick()
+        self.g.schedule_tick()  # once a day only
+        self.assertEqual(len(self.tg.of("sendMessage")), 1)
+        self.clk.t += 86400
+        self.g.schedule_tick()
+        self.assertEqual(len(self.tg.of("sendMessage")), 2)  # next day
+        self.clk.t += 86400 + 2 * 3600  # restart at 23:01: a missed 21:00 is not replayed
+        self.g.schedule_tick()
+        self.assertEqual(len(self.tg.of("sendMessage")), 2)
+        self.send(1, "حذف زمانبندی 1")
+        self.assertEqual(self.s["schedules"], [])
+
+    def test_presets_and_score(self):
+        from ravenguard import panel
+        self.assertLess(panel.security_score(self.s), 40)
+        self.cb(1, "x:preset_high")
+        self.assertTrue(self.s["captcha"] and self.s["flood"] and self.s["locks"]["link"])
+        self.assertEqual(self.s["captcha_mode"], "math")
+        self.assertEqual(panel.security_score(self.s), 100)
+        self.cb(1, "x:preset_low")
+        self.assertFalse(any(self.s["locks"].values()) or self.s["captcha"])
+        self.send(1, "سطح امنیت متوسط")
+        self.assertTrue(self.s["captcha"] and self.s["locks"]["phone"] and not self.s["locks"]["link"])
+        self.cb(1, "x:preset_bogus")  # unknown level is ignored
+
+    def test_delete_buttons_in_menus(self):
+        self.s["replies"] = [{"k": "a1", "r": "x"}, {"k": "b2", "r": "y"}]
+        self.s["schedules"] = [{"t": "09:00", "text": "t", "day": 0}]
+        self.s["filters"] = ["w1", "w2"]
+        self.s["link_allow"] = ["example.com"]
+        self.cb(1, "d:r:0")
+        self.cb(1, "d:s:0")
+        self.cb(1, "d:f:1")
+        self.cb(1, "d:l:0")
+        self.cb(1, "d:r:9")  # out of range: ignored
+        self.assertEqual((self.s["replies"], self.s["schedules"], self.s["filters"], self.s["link_allow"]),
+                         ([{"k": "b2", "r": "y"}], [], ["w1"], []))
+        self.cb(5, "d:r:0")  # not an admin
+        self.assertEqual(len(self.s["replies"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

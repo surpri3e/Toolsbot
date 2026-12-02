@@ -3,12 +3,14 @@ import hashlib
 import hmac
 import html
 import logging
+import random
 import threading
 import time
 from collections import deque
 
 from . import panel, rules
-from .store import BOOL_KEYS, LOCK_ALIASES, LOCK_KEYS, LOCK_LABEL, MAX_FILTERS, MAX_TRUSTED, NUM_LIMITS
+from .store import (BOOL_KEYS, CAPTCHA_MODES, LOCK_ALIASES, LOCK_KEYS, LOCK_LABEL, MAX_FILTERS, MAX_LINK_ALLOW,
+                    MAX_REPLIES, MAX_SCHEDULES, MAX_TRUSTED, NUM_LIMITS)
 from .tg import TGError
 from .util import TTLCache
 
@@ -22,6 +24,17 @@ FULL_PERMS = {**{k: True for k in _PERM_KEYS}, "can_change_info": False, "can_in
               "can_pin_messages": False, "can_manage_topics": False}
 
 GROUP_TYPES = ("group", "supergroup")
+PRESETS = {  # level -> (locks on, settings, captcha mode)
+    "low": ((), {"wave": True, "raid": True, "flood": False, "captcha": False, "newbie": False, "profile": False,
+                 "warn_on_lock": False}, "button"),
+    "mid": (("bot_add", "phone", "foreign"), {"wave": True, "raid": True, "flood": True, "captcha": True, "newbie": True,
+                                              "profile": False, "warn_on_lock": False}, "button"),
+    "high": (("link", "forward", "bot_add", "phone", "foreign", "service", "emoji"),
+             {"wave": True, "raid": True, "flood": True, "captcha": True, "newbie": True, "profile": True,
+              "warn_on_lock": True}, "math"),
+}
+EMOJI = (("🐱", "گربه"), ("🐶", "سگ"), ("🍎", "سیب"), ("🚗", "ماشین"), ("⚽", "توپ"), ("🌙", "ماه"), ("🔥", "آتش"),
+         ("⭐", "ستاره"), ("🎈", "بادکنک"), ("🍕", "پیتزا"), ("🌹", "گل"), ("🎁", "هدیه"))
 ANON_ADMIN_BOT, TG_SERVICE = 1087968824, 777000
 CMDS = (
     ("پنل", "panel"), ("پنل مدیریت", "panel"), ("مدیریت گروه", "panel"),
@@ -39,19 +52,23 @@ CMDS = (
     ("حالت شب", "night"), ("ضدحمله", "raid"), ("سقف اخطار", "setwarn"),
     ("اعتماد", "trust"), ("حذف اعتماد", "untrust"),
     ("آمار", "stats"), ("شناسه", "id"), ("آیدی", "id"), ("گزارش", "report"),
+    ("افزودن پاسخ", "addreply"), ("حذف پاسخ", "delreply"), ("پاسخ‌ها", "replies"),
+    ("افزودن زمانبندی", "addsched"), ("حذف زمانبندی", "delsched"), ("زمانبندی‌ها", "scheds"),
+    ("لینک مجاز", "allowlink"), ("حذف لینک مجاز", "unallowlink"), ("لینک‌های مجاز", "allowlinks"),
+    ("حالت کپچا", "captchamode"), ("سطح امنیت", "preset"),
 )
 _PHRASES = sorted(((tuple(rules.normalize(p).split()), k) for p, k in CMDS), key=lambda x: -len(x[0]))
 TARGET = {"warn", "unwarn", "mute", "unmute", "ban", "unban", "kick", "del", "purge", "trust", "untrust", "user",
           "info", "report"}  # Persian triggers need a reply
 NOARG = {"unwarn", "unmute", "ban", "unban", "kick", "del", "purge", "trust", "untrust", "user", "info"}
-EXACT = {"panel", "help", "stats", "id", "rules", "filters", "lockdown", "unlockdown"}
+EXACT = {"panel", "help", "stats", "id", "rules", "filters", "lockdown", "unlockdown", "replies", "scheds", "allowlinks"}
 PUBLIC_CMDS = {"report", "rules", "help", "id", "start"}
 MENU_OF = {
     "warn_on_lock": "warn", "max_warns": "warn", "mute_minutes": "warn", "warn_action": "warn",
     "flood": "flood", "flood_count": "flood", "flood_secs": "flood", "flood_mute": "flood", "wave": "flood",
     "newbie": "new", "newbie_minutes": "new", "captcha": "new", "captcha_secs": "new", "raid": "new",
     "raid_joins": "new", "raid_secs": "new", "welcome": "welcome", "night": "night",
-    "max_len": "locks", "max_mentions": "locks",
+    "max_len": "locks", "max_mentions": "locks", "profile": "smart", "max_emoji": "smart", "captcha_mode": "smart",
 }
 
 
@@ -75,6 +92,8 @@ class Guard:
         self._stripes = [threading.RLock() for _ in range(64)]
         self.admins = TTLCache(5000, 120, clock)
         self.defaults = TTLCache(5000, 600, clock)
+        self.tries = TTLCache(100000, 900, clock)
+        self.reply_at = TTLCache(100000, 30, clock)
         self.members = TTLCache(300000, 300, clock)
         self.flood = TTLCache(300000, 60, clock)
         self.fp = TTLCache(50000, 60, clock)
@@ -100,7 +119,8 @@ class Guard:
 
     def sweep(self):
         for c in (self.admins, self.members, self.flood, self.fp, self.bad_fp, self.joins, self.recent_join,
-                  self.newbies, self.warns, self.pending, self.notice_at, self.welcome_at, self.fj_notice, self.defaults):
+                  self.newbies, self.warns, self.pending, self.notice_at, self.welcome_at, self.fj_notice, self.defaults, self.tries,
+                  self.reply_at):
             c.purge()
 
     # ---------------------------------------------------------------- dispatch
@@ -310,10 +330,24 @@ class Guard:
                 if admin or cmd in PUBLIC_CMDS:
                     if self.run_command(cmd, m, s, arg, admin, strict):
                         return None
-        if self.exempt(cid, uid, s):
+        if not self.exempt(cid, uid, s) and self.enforce(m, s, user, edited):
             return None
-        self.enforce(m, s, user, edited)
+        if not edited and s["replies"]:
+            self.auto_reply(m, s, user, rules.normalize(m.get("text") or m.get("caption") or ""))
         return None
+
+    def auto_reply(self, m, s, user, norm):
+        if not norm:
+            return
+        for i, entry in enumerate(s["replies"]):
+            kw = rules.normalize(entry["k"])
+            if kw and kw in norm and not self.reply_at.get((m["chat"]["id"], i)):
+                self.reply_at.set((m["chat"]["id"], i), True)
+                text = html.escape(entry["r"]).replace("{name}", mention(user))
+                self._try("sendMessage", chat_id=m["chat"]["id"], text=text, parse_mode="HTML",
+                          disable_web_page_preview=True,
+                          reply_parameters={"message_id": m["message_id"], "allow_sending_without_reply": True})
+                return
 
     def parse_cmd(self, text, is_reply=False):
         """Returns (command, argument, strict). Persian words work without a slash; they are only treated as commands
@@ -361,7 +395,7 @@ class Guard:
         link = rules.has_link(m, norm)
         fwd = rules.is_forward(m)
         mentions = rules.count_mentions(m)
-        if L["link"] and link:
+        if L["link"] and link and not (s["link_allow"] and rules.all_links_allowed(m, norm, s["link_allow"])):
             return "link"
         if L["forward"] and fwd:
             return "forward"
@@ -375,6 +409,12 @@ class Guard:
             return "command"
         if L["long"] and len(text) > s["max_len"]:
             return "long"
+        if L["phone"] and rules.has_phone(norm):
+            return "phone"
+        if L["foreign"] and rules.has_foreign(text):
+            return "foreign"
+        if L["emoji"] and rules.count_emoji(m, text) > s["max_emoji"]:
+            return "emoji"
         kinds = rules.media_kinds(m)
         for k in kinds:
             if L.get(k):
@@ -401,20 +441,23 @@ class Guard:
                     self.notice(cid, f"🚫 {mention(user)}، پیام شما شامل کلمه‌ی ممنوع بود.")
             elif s["warn_on_lock"]:
                 self.warn(cid, user, s, f"قفل {LOCK_LABEL.get(kind, 'تازه‌وارد')}")
-            return
+            return True
         if edited:
-            return
+            return False
         if s["wave"] and self.check_wave(cid, uid, mid, text, s):
-            return
+            return True
         if s["flood"] and self.check_flood(cid, user, mid, s):
-            return
+            return True
         ch = s["force_channel"]
         if ch and not self.in_channel(ch, uid):
             self.delete(cid, mid, s)
             if not self.fj_notice.get((cid, uid)):
                 self.fj_notice.set((cid, uid), True)
                 self.notice(cid, f"📢 {mention(user)}، برای پیام دادن اول عضو کانال {html.escape(ch)} شو.", ttl=20,
-                            markup={"inline_keyboard": [[{"text": "عضویت در کانال", "url": f"https://t.me/{ch.lstrip('@')}"}]]})
+                            markup={"inline_keyboard": [[panel.btn("📢 عضویت در کانال", url=f"https://t.me/{ch.lstrip('@')}",
+                                                                   style="success")]]})
+            return True
+        return False
 
     def check_flood(self, cid, user, mid, s):
         dq = self.flood.get_or_create((cid, user["id"]), deque, ttl=s["flood_secs"] * 2 + 5)
@@ -499,14 +542,47 @@ class Guard:
             return
         if uid in s["trusted"]:
             return
+        if s["profile"] and self.bad_profile(user, s):
+            if self.kick(cid, uid)[0]:
+                self.notice(cid, f"🕵️ {mention(user)} به‌خاطر نام تبلیغاتی یا لینک‌دار از گروه اخراج شد.", ttl=30)
+                self.log_event(s, f"🕵️ {mention(user)} ({uid}) به‌خاطر نام مشکوک اخراج شد.")
+            return
         self.newbies.set((cid, uid), now)
         if s["captcha"] or self.in_raid(cid):
             self.start_captcha(cid, user, title, s)
         elif s["welcome"]:
             self.send_welcome(cid, user, title, s)
 
-    def sign(self, cid, uid, ts):
-        return hmac.new(self.secret, f"{cid}:{uid}:{ts}".encode(), hashlib.sha256).hexdigest()[:12]
+    def bad_profile(self, user, s):
+        name = " ".join(filter(None, (user.get("first_name"), user.get("last_name"), user.get("username"))))
+        norm = rules.normalize(name)
+        if rules.has_link({}, norm) or "t.me" in norm or rules.has_phone(norm):
+            return True
+        return bool(s["filters"] and rules.matches_filter(norm, [rules.normalize(w) for w in s["filters"]]))
+
+    def sign(self, cid, uid, ts, tag=""):
+        return hmac.new(self.secret, f"{cid}:{uid}:{ts}{tag}".encode(), hashlib.sha256).hexdigest()[:12]
+
+    def challenge(self, cid, uid, ts, mode):
+        """Build the captcha question and its buttons. Every button carries a signed tag («ok»/«no» + answer) so the
+        server can judge a click without remembering anything, and a bot cannot tell the right button from the wrong."""
+        rnd = random.SystemRandom()
+        if mode == "math":
+            a, b = rnd.randint(2, 9), rnd.randint(2, 9)
+            options = {a + b}
+            while len(options) < 4:
+                options.add(rnd.randint(3, 18))
+            answers = [(panel.fa(v), str(v), v == a + b) for v in options]
+            question = f"{panel.fa(a)} + {panel.fa(b)} = ؟"
+        else:
+            pairs = rnd.sample(range(len(EMOJI)), 4)
+            right = rnd.choice(pairs)
+            answers = [(EMOJI[i][0], str(i), i == right) for i in pairs]
+            question = f"روی «{EMOJI[right][1]}» بزنید"
+        rnd.shuffle(answers)
+        row = [panel.btn(label, f"v:{uid}:{ts}:{self.sign(cid, uid, ts, ('ok' if ok else 'no') + ans)}:{ans}", "primary")
+               for label, ans, ok in answers]
+        return question, [row]
 
     def start_captcha(self, cid, user, title, s):
         uid = user["id"]
@@ -515,10 +591,14 @@ class Guard:
             return
         ts = int(self.clock())
         secs = s["captcha_secs"]
-        m = self.notice(cid, f"👋 {mention(user)}، برای اینکه ربات نیستی، دکمه‌ی زیر را در {secs} ثانیه بزن.",
-                        ttl=0, force=True,
-                        markup={"inline_keyboard": [[{"text": "✅ من ربات نیستم",
-                                                      "callback_data": f"v:{uid}:{ts}:{self.sign(cid, uid, ts)}"}]]})
+        mode = s["captcha_mode"] if s["captcha_mode"] in CAPTCHA_MODES else "button"
+        if mode == "button":
+            text = f"👋 {mention(user)}، برای اینکه ربات نیستی، دکمه‌ی زیر را در {secs} ثانیه بزن."
+            rows = [[panel.btn("✅ من ربات نیستم", f"v:{uid}:{ts}:{self.sign(cid, uid, ts)}", "success")]]
+        else:
+            question, rows = self.challenge(cid, uid, ts, mode)
+            text = f"👋 {mention(user)}، برای تأیید انسان بودن در {secs} ثانیه جواب بده:\n<b>{question}</b>"
+        m = self.notice(cid, text, ttl=0, force=True, markup={"inline_keyboard": rows})
         mid = m["message_id"] if m else None
         self.pending.set((cid, uid), mid or 0, ttl=secs + 120)
         self.sched.call_later(secs, self.captcha_timeout, cid, uid, mid)
@@ -537,18 +617,43 @@ class Guard:
     def on_captcha(self, cq):
         user, msg = cq["from"], cq.get("message") or {}
         cid = (msg.get("chat") or {}).get("id")
+        parts = (cq.get("data") or "").split(":")
         try:
-            _, uid, ts, sig = (cq.get("data") or "").split(":")
-            uid, ts = int(uid), int(ts)
-        except ValueError:
+            uid, ts, sig = int(parts[1]), int(parts[2]), parts[3]
+            ans = parts[4] if len(parts) == 5 else None
+            if len(parts) not in (4, 5):
+                raise ValueError
+        except (ValueError, IndexError):
             return self.answer(cq, "درخواست نامعتبر.", True)
         if user["id"] != uid:
             return self.answer(cq, "این دکمه برای شما نیست.", True)
-        if cid is None or not hmac.compare_digest(sig, self.sign(cid, uid, ts)) or self.clock() - ts > 86400:
+        if cid is None or self.clock() - ts > 86400:
+            return self.answer(cq, "این تأیید منقضی شده است.", True)
+        correct = False
+        if ans is None:
+            if not hmac.compare_digest(sig, self.sign(cid, uid, ts)):
+                return self.answer(cq, "این تأیید منقضی شده است.", True)
+            correct = True
+        elif hmac.compare_digest(sig, self.sign(cid, uid, ts, "ok" + ans)):
+            correct = True
+        elif not hmac.compare_digest(sig, self.sign(cid, uid, ts, "no" + ans)):
             return self.answer(cq, "این تأیید منقضی شده است.", True)
         s = self.settings(cid)
+        if not correct:
+            tries = (self.tries.get((cid, uid)) or 0) + 1
+            if tries < 2:
+                self.tries.set((cid, uid), tries)
+                return self.answer(cq, "❌ اشتباه بود. یک فرصت دیگر داری.", True)
+            self.tries.delete((cid, uid))
+            self.pending.delete((cid, uid))
+            self.kick(cid, uid)
+            if msg.get("message_id"):
+                self.delete(cid, msg["message_id"])
+            self.stat(s, "captcha_fail")
+            return self.answer(cq, "❌ پاسخ اشتباه بود.", True)
         self.unmute(cid, uid)
         self.pending.delete((cid, uid))
+        self.tries.delete((cid, uid))
         if msg.get("message_id"):
             self.delete(cid, msg["message_id"])
         self.stat(s, "captcha_pass")
@@ -661,6 +766,19 @@ class Guard:
             s["warn_action"] = "ban" if s["warn_action"] == "mute" else "mute"
             self.store.touch()
             menu = "warn"
+        elif kind == "a" and rest == "captcha_mode":
+            i = CAPTCHA_MODES.index(s["captcha_mode"]) if s["captcha_mode"] in CAPTCHA_MODES else 0
+            s["captcha_mode"] = CAPTCHA_MODES[(i + 1) % len(CAPTCHA_MODES)]
+            self.store.touch()
+            menu = "smart"
+        elif kind == "d":
+            what, _, idx = rest.partition(":")
+            key = {"r": "replies", "s": "schedules", "f": "filters", "l": "link_allow"}.get(what)
+            if key and idx.isdigit() and int(idx) < len(s[key]):
+                del s[key][int(idx)]
+                self.store.touch()
+                toast = "🗑 حذف شد."
+            menu = {"r": "replies", "s": "schedule", "f": "filters", "l": "smart"}.get(what, "main")
         elif kind == "n":
             try:
                 key, delta = rest.rsplit(":", 1)
@@ -683,6 +801,11 @@ class Guard:
                 toast = "🚨 گروه قفل شد." if ok else f"انجام نشد: {err}"
                 if ok:
                     self.log_event(s, "🚨 قفل اضطراری گروه فعال شد.")
+            elif rest.startswith("preset_"):
+                level = rest[7:]
+                if level in PRESETS:
+                    self.apply_preset(s, level)
+                    toast = f"🛡 سطح امنیت «{panel.PRESET_NAMES[level]}» اعمال شد."
             elif rest == "unlock":
                 s["lockdown"] = False
                 ok, err = self.unlock_chat(cid, s)
@@ -987,6 +1110,125 @@ class Guard:
         ok, err = self.unlock_chat(m["chat"]["id"], s)
         self.notice(m["chat"]["id"], "✅ گروه باز شد." if ok else f"⚠️ انجام نشد: {html.escape(err or '')}", ttl=0, force=True)
 
+    def apply_preset(self, s, level):
+        locks, flags, mode = PRESETS[level]
+        for k in LOCK_KEYS:
+            s["locks"][k] = k in locks
+        s.update(flags)
+        s["captcha_mode"] = mode
+        self.store.touch()
+
+    def cmd_preset(self, m, s, arg):
+        names = {"ملایم": "low", "متوسط": "mid", "سخت": "high", "low": "low", "mid": "mid", "high": "high"}
+        level = names.get(rules.normalize(arg))
+        if not level:
+            return self.notice(m["chat"]["id"], "نمونه: <code>سطح امنیت ملایم</code> یا <code>سطح امنیت متوسط</code> "
+                               "یا <code>سطح امنیت سخت</code>", force=True)
+        self.apply_preset(s, level)
+        return self.notice(m["chat"]["id"], f"🛡 سطح امنیت «{panel.PRESET_NAMES[level]}» اعمال شد. جزئیات در <code>پنل</code>.",
+                           ttl=30, force=True)
+
+    def cmd_captchamode(self, m, s, arg):
+        names = {"دکمه": "button", "ریاضی": "math", "ایموجی": "emoji", "button": "button", "math": "math", "emoji": "emoji"}
+        mode = names.get(rules.normalize(arg))
+        if not mode:
+            return self.notice(m["chat"]["id"], "نمونه: <code>حالت کپچا دکمه</code> یا <code>ریاضی</code> یا <code>ایموجی</code>", force=True)
+        s["captcha_mode"] = mode
+        self.store.touch()
+        return self.notice(m["chat"]["id"], f"🧩 نوع کپچا: {panel.CAPTCHA_NAMES[mode]}. (برای کار کردن، کپچا را از «پنل ← ورودی‌ها» روشن کنید.)",
+                           ttl=30, force=True)
+
+    @staticmethod
+    def _allow_key(arg):
+        raw = arg.split()[0] if arg.split() else ""
+        return ("t.me/" + raw[1:].casefold()) if raw.startswith("@") and len(raw) > 1 else rules.site_key(raw)
+
+    def cmd_allowlink(self, m, s, arg):
+        key = self._allow_key(arg)
+        if not key or "." not in key and not key.startswith("t.me"):
+            return self.notice(m["chat"]["id"], "نمونه: <code>لینک مجاز example.com</code> یا <code>لینک مجاز @mychannel</code>", force=True)
+        if key not in s["link_allow"] and len(s["link_allow"]) < MAX_LINK_ALLOW:
+            s["link_allow"].append(key)
+            self.store.touch()
+        return self.notice(m["chat"]["id"], f"🔗 «{html.escape(key)}» به لینک‌های مجاز اضافه شد (با قفل لینک هم پاک نمی‌شود).", force=True)
+
+    def cmd_unallowlink(self, m, s, arg):
+        key = self._allow_key(arg)
+        if key in s["link_allow"]:
+            s["link_allow"].remove(key)
+            self.store.touch()
+            return self.notice(m["chat"]["id"], "✅ از لینک‌های مجاز حذف شد.", force=True)
+        return self.notice(m["chat"]["id"], "این لینک در فهرست نبود.", force=True)
+
+    def cmd_allowlinks(self, m, s, arg):
+        words = "\n".join("• " + html.escape(k) for k in s["link_allow"]) or "فهرست خالی است."
+        self.notice(m["chat"]["id"], f"🔗 <b>لینک‌های مجاز</b>\n{words}", ttl=60, force=True)
+
+    def cmd_addreply(self, m, s, arg):
+        cid = m["chat"]["id"]
+        if "=" in arg:
+            kw, _, resp = arg.partition("=")
+        else:
+            kw, _, resp = arg.partition(" ")
+        kw, resp = " ".join(kw.split()), resp.strip()
+        if len(rules.normalize(kw)) < 2 or not resp:
+            return self.notice(cid, "نمونه: <code>افزودن پاسخ قیمت = قیمت‌ها در کانال است</code>\n"
+                               "در متن پاسخ می‌توانید <code>{name}</code> بنویسید.", force=True)
+        norm = rules.normalize(kw)
+        s["replies"] = [e for e in s["replies"] if rules.normalize(e["k"]) != norm]
+        if len(s["replies"]) >= MAX_REPLIES:
+            return self.notice(cid, f"حداکثر {MAX_REPLIES} پاسخ مجاز است.", force=True)
+        s["replies"].append({"k": kw[:40], "r": resp[:800]})
+        self.store.touch()
+        return self.notice(cid, f"💬 هر پیامی که «{html.escape(kw)}» داشته باشد، این پاسخ را می‌گیرد.", force=True)
+
+    def _index_or_text(self, items, arg, key):
+        arg = rules.normalize(arg)
+        if arg.isdigit() and 1 <= int(arg) <= len(items):
+            return int(arg) - 1
+        for i, e in enumerate(items):
+            if rules.normalize(e[key]) == arg:
+                return i
+        return None
+
+    def cmd_delreply(self, m, s, arg):
+        i = self._index_or_text(s["replies"], arg, "k")
+        if i is None:
+            return self.notice(m["chat"]["id"], "کلمه یا شماره‌ی پاسخ را بنویسید. فهرست: <code>پاسخ‌ها</code>", force=True)
+        del s["replies"][i]
+        self.store.touch()
+        return self.notice(m["chat"]["id"], "✅ پاسخ حذف شد.", force=True)
+
+    def cmd_replies(self, m, s, arg):
+        lines = [f"{n}. <b>{html.escape(e['k'])}</b> ← {html.escape(e['r'][:60])}" for n, e in enumerate(s["replies"], 1)]
+        self.notice(m["chat"]["id"], "💬 <b>پاسخ‌های خودکار</b>\n" + ("\n".join(lines) or "هنوز چیزی ثبت نشده."), ttl=60, force=True)
+
+    def cmd_addsched(self, m, s, arg):
+        cid = m["chat"]["id"]
+        head, _, text = arg.strip().partition(" ")
+        norm = rules.normalize(head)
+        if rules.parse_hhmm(norm) is None or not text.strip():
+            return self.notice(cid, "نمونه: <code>افزودن زمانبندی 21:00 قوانین گروه را رعایت کنید</code>\n"
+                               "هر روز در ساعت داده‌شده (به وقت ایران) ارسال می‌شود.", force=True)
+        if len(s["schedules"]) >= MAX_SCHEDULES:
+            return self.notice(cid, f"حداکثر {MAX_SCHEDULES} پیام زمان‌بندی‌شده مجاز است.", force=True)
+        h, mi = (int(x) for x in norm.split(":"))
+        s["schedules"].append({"t": f"{h:02d}:{mi:02d}", "text": text.strip()[:1500], "day": 0})
+        self.store.touch()
+        return self.notice(cid, f"⏰ هر روز ساعت {h:02d}:{mi:02d} این پیام ارسال می‌شود.", force=True)
+
+    def cmd_delsched(self, m, s, arg):
+        n = rules.normalize(arg)
+        if not n.isdigit() or not 1 <= int(n) <= len(s["schedules"]):
+            return self.notice(m["chat"]["id"], "شماره‌ی پیام را بنویسید. فهرست: <code>زمانبندی‌ها</code>", force=True)
+        del s["schedules"][int(n) - 1]
+        self.store.touch()
+        return self.notice(m["chat"]["id"], "✅ حذف شد.", force=True)
+
+    def cmd_scheds(self, m, s, arg):
+        lines = [f"{n}. {e['t']} ← {html.escape(e['text'][:60])}" for n, e in enumerate(s["schedules"], 1)]
+        self.notice(m["chat"]["id"], "⏰ <b>پیام‌های زمان‌بندی‌شده</b>\n" + ("\n".join(lines) or "هنوز چیزی ثبت نشده."), ttl=60, force=True)
+
     def cmd_filter(self, m, s, arg):
         cid = m["chat"]["id"]
         word = " ".join(arg.split())
@@ -1140,6 +1382,25 @@ class Guard:
         if tags is None:
             return None
         return self.notice(cid, "✅ گزارش برای مدیران ارسال شد.", ttl=15, force=True)
+
+    # ---------------------------------------------------------------- periodic: scheduled messages
+    def schedule_tick(self):
+        now = self.clock()
+        for cid in self.store.chat_ids():
+            s = self.store.get(cid)
+            if not s["schedules"]:
+                continue
+            local = int(now) + s["tz_min"] * 60
+            today, minute = local // 86400, (local // 60) % 1440
+            for e in s["schedules"]:
+                at = rules.parse_hhmm(e["t"])
+                # send once a day, and only if no more than 30 minutes late (a restart must not replay the morning at night)
+                if at is None or e.get("day") == today or not 0 <= minute - at <= 30:
+                    continue
+                e["day"] = today
+                self.store.touch()
+                self._try("sendMessage", chat_id=cid, text=html.escape(e["text"]), parse_mode="HTML",
+                          disable_web_page_preview=True)
 
     # ---------------------------------------------------------------- periodic: night mode
     def night_tick(self):

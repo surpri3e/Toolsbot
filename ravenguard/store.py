@@ -16,6 +16,7 @@ LOCKS = [
     ("gif", "گیف"), ("document", "فایل"), ("contact", "مخاطب"), ("location", "مکان"),
     ("command", "دستور"), ("long", "طولانی"), ("mass_mention", "انبوه‌منشن"),
     ("bot_add", "ورود ربات"), ("service", "پیام سرویس"),
+    ("phone", "شماره تلفن"), ("emoji", "ایموجی انبوه"), ("foreign", "زبان خارجی"), ("poll", "نظرسنجی"),
 ]
 LOCK_ALIASES = {"ویس و آهنگ": "voice", "آهنگ": "voice", "صدا": "voice", "دستورات": "command", "پیام طولانی": "long",
                 "منشن های زیاد": "mass_mention", "منشن‌های زیاد": "mass_mention", "افزودن ربات": "bot_add",
@@ -28,12 +29,13 @@ STAT_KEYS = ("joins", "deleted", "warned", "muted", "banned", "waves", "captcha_
 
 DEFAULTS = {
     "locks": {k: False for k in LOCK_KEYS},
-    "max_len": 1500, "max_mentions": 5,
+    "max_len": 1500, "max_mentions": 5, "max_emoji": 10,
     "warn_on_lock": False, "max_warns": 3, "warn_action": "mute", "mute_minutes": 60,
     "flood": False, "flood_count": 6, "flood_secs": 5, "flood_mute": 10,
     "wave": True,
     "newbie": True, "newbie_minutes": 10,
-    "captcha": False, "captcha_secs": 120,
+    "captcha": False, "captcha_secs": 120, "captcha_mode": "button", "profile": False,
+    "link_allow": [], "replies": [], "schedules": [],
     "raid": True, "raid_joins": 15, "raid_secs": 60,
     "welcome": False, "welcome_text": "سلام {name} 👋 به {group} خوش اومدی!", "rules": "",
     "filters": [], "force_channel": "", "log_chat": 0,
@@ -46,8 +48,13 @@ NUM_LIMITS = {
     "max_warns": (1, 10), "mute_minutes": (1, 10080), "flood_count": (3, 20), "flood_secs": (2, 30),
     "flood_mute": (1, 1440), "newbie_minutes": (1, 1440), "captcha_secs": (30, 600),
     "raid_joins": (5, 200), "raid_secs": (10, 600), "max_len": (200, 4000), "max_mentions": (2, 30),
+    "max_emoji": (3, 50),
 }
-BOOL_KEYS = ("warn_on_lock", "flood", "wave", "newbie", "captcha", "raid", "welcome", "night")
+BOOL_KEYS = ("warn_on_lock", "flood", "wave", "newbie", "captcha", "raid", "welcome", "night", "profile")
+MAX_REPLIES = 50
+MAX_SCHEDULES = 10
+MAX_LINK_ALLOW = 50
+CAPTCHA_MODES = ("button", "math", "emoji")
 MAX_FILTERS = 500
 MAX_TRUSTED = 2000
 
