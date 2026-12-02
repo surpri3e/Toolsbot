@@ -12,11 +12,15 @@ log = logging.getLogger("ravenguard.store")
 
 LOCKS = [
     ("link", "لینک"), ("forward", "فوروارد"), ("mention", "منشن"), ("hashtag", "هشتگ"),
-    ("photo", "عکس"), ("video", "ویدیو"), ("voice", "ویس و آهنگ"), ("sticker", "استیکر"),
+    ("photo", "عکس"), ("video", "ویدیو"), ("voice", "ویس"), ("sticker", "استیکر"),
     ("gif", "گیف"), ("document", "فایل"), ("contact", "مخاطب"), ("location", "مکان"),
-    ("command", "دستورات"), ("long", "پیام طولانی"), ("mass_mention", "منشن‌های زیاد"),
-    ("bot_add", "افزودن ربات"), ("service", "پیام‌های سرویس"),
+    ("command", "دستور"), ("long", "طولانی"), ("mass_mention", "انبوه‌منشن"),
+    ("bot_add", "ورود ربات"), ("service", "پیام سرویس"),
 ]
+LOCK_ALIASES = {"ویس و آهنگ": "voice", "آهنگ": "voice", "صدا": "voice", "دستورات": "command", "پیام طولانی": "long",
+                "منشن های زیاد": "mass_mention", "منشن‌های زیاد": "mass_mention", "افزودن ربات": "bot_add",
+                "ربات": "bot_add", "سرویس": "service", "پیام های سرویس": "service", "پیام‌های سرویس": "service",
+                "تصویر": "photo", "فیلم": "video", "پیوند": "link"}
 LOCK_KEYS = [k for k, _ in LOCKS]
 LOCK_LABEL = dict(LOCKS)
 
@@ -34,7 +38,7 @@ DEFAULTS = {
     "welcome": False, "welcome_text": "سلام {name} 👋 به {group} خوش اومدی!", "rules": "",
     "filters": [], "force_channel": "", "log_chat": 0,
     "night": False, "night_start": "23:30", "night_end": "07:30", "night_active": False, "tz_min": 210,
-    "trusted": [],
+    "trusted": [], "saved_perms": None, "lockdown": False,
     "stats": {k: 0 for k in STAT_KEYS},
 }
 

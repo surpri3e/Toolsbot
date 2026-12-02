@@ -263,10 +263,12 @@ class WarnAndCommandTests(Base):
 
     def test_report_tags_admins_or_logs(self):
         self.reply(5, "/report")
-        self.assertTrue(any("گزارش برای مدیران" in p["text"] for p in self.tg.of("sendMessage")))
+        sent = self.tg.of("sendMessage")[0]
+        self.assertIn("گزارش", sent["text"])
+        self.assertEqual(sent["reply_markup"]["inline_keyboard"][0][0]["callback_data"].split(":")[:2], ["r", "d"])
         self.tg.clear()
         self.s["log_chat"] = -100555
-        self.reply(5, "/report")
+        self.reply(5, "گزارش")
         self.assertEqual(self.tg.of("sendMessage")[0]["chat_id"], -100555)
 
     def test_lockdown(self):
@@ -430,7 +432,7 @@ class JoinTests(Base):
                                 "old_chat_member": {"status": "left", "user": {"id": 999}},
                                 "new_chat_member": {"status": "member", "user": {"id": 999}}}}
         self.g.handle_update(u)
-        self.assertIn("/panel", self.tg.of("sendMessage")[0]["text"])
+        self.assertIn("پنل", self.tg.of("sendMessage")[0]["text"])
 
 
 class PanelTests(Base):
@@ -531,6 +533,215 @@ class PrivateAndRobustnessTests(Base):
     def test_settings_survive_flush_roundtrip_keys(self):
         self.send(1, "/lock link")
         self.assertTrue(self.store.get(CID)["locks"]["link"])
+
+
+class PersianUITests(Base):
+    def cb(self, uid, data, mid=77, cid=CID, ctype="supergroup"):
+        self.g.handle_update({"callback_query": {"id": "c", "from": {"id": uid, "first_name": "x"}, "data": data,
+                                                 "message": {"message_id": mid, "chat": {"id": cid, "type": ctype}}}})
+
+    def test_panel_and_help_by_word(self):
+        self.send(1, "پنل")
+        self.assertIn("پنل ریون‌گارد", self.tg.of("sendMessage")[0]["text"])
+        self.tg.clear()
+        self.send(5, "پنل")  # members cannot open it
+        self.assertEqual(self.tg.of("sendMessage"), [])
+        self.send(5, "راهنما")  # but everyone can open the help
+        sent = self.tg.of("sendMessage")[0]
+        self.assertIn("راهنمای ریون‌گارد", sent["text"])
+        self.assertGreaterEqual(len(sent["reply_markup"]["inline_keyboard"]), 7)
+
+    def test_every_help_page_is_reachable_by_anyone(self):
+        from ravenguard import panel
+        for page in panel.HELP_ORDER + ("main",):
+            self.tg.clear()
+            self.cb(5, "h:" + page)
+            self.assertEqual(len(self.tg.of("editMessageText")), 1, page)
+        self.assertEqual(len(panel.HELP_ORDER), len(panel.HELP_PAGES))
+        self.tg.clear()
+        self.cb(5, "h:close")
+        self.assertEqual(self.deleted(), [])  # only admins close it
+        self.cb(1, "h:close")
+        self.assertEqual(self.deleted(), [77])
+
+    def test_persian_moderation_words(self):
+        self.reply(1, "اخطار")
+        self.assertTrue(any("اخطار 1/3" in p["text"] for p in self.tg.of("sendMessage")))
+        self.reply(1, "سکوت ۳۰")
+        self.assertEqual(self.tg.of("restrictChatMember")[-1]["until_date"], T0 + 1800)
+        self.reply(1, "بن")
+        self.assertEqual(self.tg.of("banChatMember")[-1]["user_id"], 7)
+        self.reply(1, "رفع بن")
+        self.assertEqual(self.tg.of("unbanChatMember")[-1]["user_id"], 7)
+        self.reply(1, "اخراج")
+        self.assertEqual(self.tg.of("banChatMember")[-1]["user_id"], 7)
+        self.reply(1, "حذف")
+        self.assertIn(50, self.deleted())
+
+    def test_ordinary_admin_chat_is_not_swallowed(self):
+        for text in ("بن بست نیست", "حذف کنید لطفا", "سکوت کن دیگه", "باز هم همون", "فیلتر شکن خوبه", "قفل شده بود"):
+            self.reply(1, text)
+            self.send(1, text)
+        for method in ("banChatMember", "restrictChatMember", "deleteMessage", "sendMessage"):
+            self.assertEqual(self.tg.of(method), [], method)
+        self.assertEqual((self.s["filters"], any(self.s["locks"].values())), ([], False))
+
+    def test_persian_settings_words(self):
+        self.send(1, "قفل لینک")
+        self.assertTrue(self.s["locks"]["link"])
+        self.send(1, "بازکردن لینک")
+        self.assertFalse(self.s["locks"]["link"])
+        self.send(1, "قفل ویس و آهنگ")
+        self.assertTrue(self.s["locks"]["voice"])
+        self.send(1, "قفل همه")
+        self.assertTrue(all(self.s["locks"].values()))
+        self.send(1, "باز کردن همه")
+        self.assertFalse(any(self.s["locks"].values()))
+        self.send(1, "افزودن فیلتر کازینو")
+        self.assertEqual(self.s["filters"], ["کازینو"])
+        self.send(1, "حذف فیلتر کازینو")
+        self.assertEqual(self.s["filters"], [])
+        self.send(1, "سقف اخطار ۵")
+        self.assertEqual(self.s["max_warns"], 5)
+        self.send(1, "حالت شب ۲۲:۰۰ ۰۶:۳۰")
+        self.assertEqual((self.s["night"], self.s["night_start"], self.s["night_end"]), (True, "22:00", "06:30"))
+        self.send(1, "تنظیم خوشامد سلام {name}")
+        self.assertEqual(self.s["welcome_text"], "سلام {name}")
+        self.send(1, "تنظیم قوانین رعایت احترام")
+        self.send(5, "قوانین")
+        self.assertTrue(any("رعایت احترام" in p["text"] for p in self.tg.of("sendMessage")))
+        self.send(1, "ضدحمله روشن")
+        self.assertTrue(self.g.in_raid(CID))
+
+    def test_lockdown_restores_the_groups_original_permissions(self):
+        original = {**FULL_PERMS, "can_send_polls": False, "can_send_photos": False, "can_invite_users": False}
+        real = self.tg.call
+
+        def call(method, **p):
+            if method == "getChat":
+                self.tg.calls.append((method, p))
+                return {"type": "supergroup", "id": CID, "permissions": original}
+            return real(method, **p)
+        self.tg.call = call
+        self.send(1, "قفل گروه")
+        self.assertEqual(self.tg.of("setChatPermissions")[-1]["permissions"], NO_PERMS)
+        self.assertTrue(self.s["lockdown"])
+        self.send(1, "بازکردن گروه")
+        self.assertEqual(self.tg.of("setChatPermissions")[-1]["permissions"], original)
+        self.assertIsNone(self.s["saved_perms"])
+        self.send(1, "بازکردن گروه")  # nothing is locked: must not touch permissions again
+        self.assertEqual(len(self.tg.of("setChatPermissions")), 2)
+        self.tg.clear()
+        self.reply(1, "رفع سکوت")  # unmuting gives the group's default, not more
+        self.assertEqual(self.tg.of("restrictChatMember")[-1]["permissions"], original)
+
+    def test_night_mode_keeps_manual_lockdown(self):
+        self.s["night"] = True
+        self.send(1, "قفل گروه")
+        base = (T0 // 86400) * 86400
+        self.clk.t = base + 20 * 3600 + 40 * 60
+        self.g.night_tick()
+        self.clk.t = base + 5 * 3600
+        self.tg.clear()
+        self.g.night_tick()
+        self.assertEqual(self.tg.of("setChatPermissions"), [])  # morning must not open a group the admins closed
+        self.assertTrue(self.s["lockdown"])
+
+    def test_purge(self):
+        m = self.reply(1, "پاکسازی")
+        ids = self.tg.of("deleteMessages")[0]["message_ids"]
+        self.assertEqual((ids[0], ids[-1]), (50, m["message_id"]))
+        self.assertLessEqual(len(ids), 200)
+        self.tg.clear()
+        self.g.handle_update({"message": {**self.message(1, "پاکسازی"), "message_id": 5000,
+                                          "reply_to_message": {"message_id": 100, "from": {"id": 7}, "chat": {"id": CID}}}})
+        self.assertEqual(len(self.tg.of("deleteMessages")[0]["message_ids"]), 100)  # capped at the latest 200, 100 per call
+
+    def test_user_glass_menu(self):
+        self.reply(1, "مدیریت")
+        sent = [p for p in self.tg.of("sendMessage") if "شناسه" in p["text"]][0]
+        data = [b["callback_data"] for row in sent["reply_markup"]["inline_keyboard"] for b in row]
+        self.assertIn("u:w:7:50", data)
+        for d, check in (("u:w:7:50", lambda: self.tg.of("sendMessage")[-1]["text"].count("اخطار")),
+                         ("u:m1:7:50", lambda: self.tg.of("restrictChatMember")[-1]["until_date"] == T0 + 3600),
+                         ("u:m2:7:50", lambda: self.tg.of("restrictChatMember")[-1]["until_date"] == T0 + 86400),
+                         ("u:b:7:50", lambda: self.tg.of("banChatMember")[-1]["user_id"] == 7),
+                         ("u:ub:7:50", lambda: self.tg.of("unbanChatMember")[-1]["user_id"] == 7),
+                         ("u:t:7:50", lambda: self.s["trusted"] == [7]),
+                         ("u:ut:7:50", lambda: self.s["trusted"] == []),
+                         ("u:d:7:50", lambda: 50 in self.deleted())):
+            self.cb(1, d, mid=90)
+            self.assertTrue(check(), d)
+        self.tg.clear()
+        self.cb(1, "u:p:7:50", mid=90)
+        self.assertEqual(self.tg.of("deleteMessages")[0]["message_ids"][0], 50)
+        self.tg.clear()
+        self.cb(5, "u:b:7:50")  # not an admin
+        self.cb(1, "u:b:1:50")  # target is an admin
+        self.assertEqual(self.tg.of("banChatMember"), [])
+
+    def test_undo_button_under_punishments(self):
+        self.reply(1, "سکوت")
+        note = self.tg.of("sendMessage")[-1]
+        btn = note["reply_markup"]["inline_keyboard"][0][0]
+        self.assertEqual(btn["callback_data"], "u:um:7:0")
+        self.assertEqual(btn["style"], "success")
+        self.cb(1, btn["callback_data"])
+        self.assertEqual(self.tg.of("restrictChatMember")[-1]["user_id"], 7)
+
+    def test_report_buttons_work_from_a_log_channel(self):
+        self.s["log_chat"] = -100555
+        self.reply(5, "گزارش")
+        markup = self.tg.of("sendMessage")[0]["reply_markup"]["inline_keyboard"]
+        by = {b["callback_data"].split(":")[1]: b["callback_data"] for row in markup for b in row}
+        self.tg.clear()
+        self.cb(5, by["b"], cid=-100555, ctype="channel")  # member pressing: refused
+        self.assertEqual(self.tg.of("banChatMember"), [])
+        self.cb(1, by["d"], mid=9, cid=-100555, ctype="channel")
+        self.assertIn(50, [p["message_id"] for p in self.tg.of("deleteMessage")])
+        self.cb(1, by["m"], mid=9, cid=-100555, ctype="channel")
+        self.assertEqual(self.tg.of("restrictChatMember")[-1]["until_date"], T0 + 86400)
+        self.cb(1, by["x"], mid=9, cid=-100555, ctype="channel")
+        self.assertIn(9, [p["message_id"] for p in self.tg.of("deleteMessage")])
+
+    def test_quick_panel_actions(self):
+        self.cb(1, "x:lockdown")
+        self.assertTrue(self.s["lockdown"])
+        self.cb(1, "x:unlock")
+        self.assertFalse(self.s["lockdown"])
+        self.cb(1, "x:lockall")
+        self.assertTrue(all(self.s["locks"].values()))
+        self.cb(1, "x:lockno")
+        self.assertFalse(any(self.s["locks"].values()))
+
+    def test_buttons_are_coloured_and_fit(self):
+        from ravenguard import panel
+        seen = set()
+        menus = [panel.render(k, self.s)[1] for k in panel.TITLES] + [panel.render_help(k)[1] for k in panel.HELP_ORDER + ("main",)]
+        self.s["locks"]["link"] = True
+        menus.append(panel.render("locks", self.s)[1])
+        menus.append(panel.render_user("x", 7, 1, 3, False, 5)[1])
+        for markup in menus:
+            for row in markup["inline_keyboard"]:
+                limit = {1: 34, 2: 17, 3: 12}.get(len(row), 9)
+                for b in row:
+                    self.assertLessEqual(len(b["text"]), limit, b["text"])
+                    self.assertLessEqual(len(b.get("callback_data", "x").encode()), 64)
+                    seen.add(b.get("style"))
+        self.assertEqual(seen, {None, "primary", "success", "danger"})
+        locks = panel.render("locks", self.s)[1]["inline_keyboard"]
+        link = [b for row in locks for b in row if b.get("callback_data") == "t:link"][0]
+        self.assertEqual((link["style"], link["text"][0]), ("success", "🟢"))
+
+    def test_private_start_has_help_and_add_button(self):
+        self.g.handle_update({"message": {"message_id": 1, "chat": {"id": 9, "type": "private"},
+                                          "from": {"id": 9, "first_name": "u"}, "text": "راهنما"}})
+        kb = self.tg.of("sendMessage")[0]["reply_markup"]["inline_keyboard"]
+        self.assertIn("startgroup", kb[0][0]["url"])
+        self.assertEqual(kb[0][0]["style"], "success")
+        self.assertTrue(any(b.get("callback_data") == "h:locks" for row in kb for b in row))
+        self.cb(9, "h:locks", cid=9, ctype="private")
+        self.assertEqual(len(self.tg.of("editMessageText")), 1)
 
 
 if __name__ == "__main__":
