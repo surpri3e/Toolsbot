@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import html
 import logging
+import os
 import random
 import threading
 import time
@@ -112,9 +113,14 @@ class Guard:
         self.notice_gap = 2.0
 
     # ---------------------------------------------------------------- lifecycle
+    games_url = os.getenv("MINIAPP_URL", "https://ravenguard-games.onrender.com")
+
     def start(self):
         me = self.tg.call("getMe")
         self.me_id, self.username = me["id"], me.get("username", "")
+        if self.games_url:
+            # the round "play" button next to the message box in the bot's private chat
+            self._try("setChatMenuButton", menu_button={"type": "web_app", "text": "🎮 بازی", "web_app": {"url": self.games_url}})
         return me
 
     def sweep(self):
@@ -695,9 +701,14 @@ class Guard:
     # ---------------------------------------------------------------- private chat
     def on_private(self, m):
         text = (m.get("text") or "").strip()
+        if self.games_url and (text.startswith("/play") or rules.normalize(text) in ("بازی", "بازی ها", "بازی‌ها", "بازی خانه")):
+            return self._try("sendMessage", chat_id=m["chat"]["id"], text="🎮 بازی‌خانه ریون؛ منچ، چهار در ردیف، دوز و نقطه‌جعبه با ربات",
+                             reply_markup={"inline_keyboard": [[panel.btn("🎲 شروع بازی", web_app=self.games_url, style="success")]]})
         if text.startswith(("/start", "/help")) or rules.normalize(text) in ("راهنما", "کمک", "شروع", "start"):
             intro, markup = panel.render_help("main")
             rows = [[panel.btn("➕ افزودن به گروه", url=f"https://t.me/{self.username}?startgroup=true", style="success")]]
+            if self.games_url:
+                rows.insert(1, [panel.btn("🎮 بازی‌خانه (بازی با ربات)", web_app=self.games_url, style="primary")])
             rows += markup["inline_keyboard"][:-1] + [[panel.btn("✖️ بستن", "h:close", "danger")]]
             self._try("sendMessage", chat_id=m["chat"]["id"], parse_mode="HTML", reply_markup={"inline_keyboard": rows},
                       text="🛡 <b>ریون‌گارد</b> — نگهبان گروه شما\n\nقفل‌ها، اخطار، کپچا، ضدفلود، ضداسپم هماهنگ، حالت شب، "

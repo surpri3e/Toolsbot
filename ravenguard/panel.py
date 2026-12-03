@@ -45,9 +45,11 @@ def fa(n):
     return str(n).translate(_DIGITS)
 
 
-def btn(text, data=None, style=None, url=None):
+def btn(text, data=None, style=None, url=None, web_app=None):
     d = {"text": text}
-    if url:
+    if web_app:
+        d["web_app"] = {"url": web_app}
+    elif url:
         d["url"] = url
     else:
         d["callback_data"] = data

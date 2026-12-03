@@ -508,6 +508,17 @@ class NightTests(Base):
 
 
 class PrivateAndRobustnessTests(Base):
+    def test_play_command_opens_web_app(self):
+        self.g.games_url = "https://games.example"
+        self.g.handle_update({"message": {"message_id": 1, "chat": {"id": 9, "type": "private"},
+                                          "from": {"id": 9, "first_name": "u"}, "text": "بازی"}})
+        b = self.tg.of("sendMessage")[0]["reply_markup"]["inline_keyboard"][0][0]
+        self.assertEqual(b["web_app"], {"url": "https://games.example"})
+        orig = self.tg.call
+        self.tg.call = lambda m, **p: {"id": 1, "username": "bot"} if m == "getMe" else orig(m, **p)
+        self.g.start()
+        self.assertEqual(self.tg.of("setChatMenuButton")[0]["menu_button"]["web_app"]["url"], "https://games.example")
+
     def test_private_start(self):
         self.g.handle_update({"message": {"message_id": 1, "chat": {"id": 9, "type": "private"},
                                           "from": {"id": 9, "first_name": "u"}, "text": "/start"}})
