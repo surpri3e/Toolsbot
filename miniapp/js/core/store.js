@@ -27,6 +27,7 @@ const fresh = () => ({
   coins: 200, xp: 0, wins: 0, losses: 0, draws: 0, streak: 0, best: 0, daily: "", dayStreak: 0,
   owned: { theme: ["night"], dice: ["ivory"], frame: ["plain"] }, eq: { theme: "night", dice: "ivory", frame: "plain" },
   games: {}, quest: { day: "", items: [] }, sound: true, level: "medium",
+  profile: { name: "", emoji: "😎", bio: "" }, online: { w: 0, l: 0, d: 0 }, hist: [], since: today(),
 });
 
 const lsGet = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
@@ -34,11 +35,16 @@ const lsSet = (v) => { try { localStorage.setItem(KEY, v); } catch {} };
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
-function pack(s) { return JSON.stringify(s); }
+function pack(s) {
+  // Telegram CloudStorage values are capped at 4096 characters: shed the oldest history first.
+  let raw = JSON.stringify(s);
+  while (raw.length > 3900 && s.hist.length) { s.hist.pop(); raw = JSON.stringify(s); }
+  return raw;
+}
 function unpack(raw) {
   try {
     const o = JSON.parse(raw), d = fresh();
-    return { ...d, ...o, owned: { ...d.owned, ...o.owned }, eq: { ...d.eq, ...o.eq }, quest: { ...d.quest, ...o.quest } };
+    return { ...d, ...o, owned: { ...d.owned, ...o.owned }, eq: { ...d.eq, ...o.eq }, quest: { ...d.quest, ...o.quest }, profile: { ...d.profile, ...o.profile }, online: { ...d.online, ...o.online }, hist: Array.isArray(o.hist) ? o.hist : [] };
   } catch { return fresh(); }
 }
 
@@ -85,20 +91,39 @@ export function questEvent(s, ev) {
 }
 
 // Called when a game ends. outcome: "win" | "loss" | "draw".
-export function recordResult(s, game, outcome, { level = "medium", reward = 0 } = {}) {
+export function recordResult(s, game, outcome, { level = "medium", reward = 0, online = false, opp = "" } = {}) {
   const g = (s.games[game] ||= { p: 0, w: 0 });
   g.p++; s.draws += outcome === "draw";
   questEvent(s, "play"); questEvent(s, game === "ludo" ? "ludo" : "_");
   if (level === "hard") questEvent(s, "hard");
-  const mult = { easy: 0.6, medium: 1, hard: 1.6 }[level] || 1;
+  const mult = online ? 1.3 : { easy: 0.6, medium: 1, hard: 1.6 }[level] || 1;
+  if (online) { s.online[{ win: "w", loss: "l", draw: "d" }[outcome]]++; }
   let coins = 0, xp = 0;
   if (outcome === "win") {
-    g.w++; s.wins++; s.streak++; s.best = Math.max(s.best, s.streak);
+    g.w++; s.wins++; s.streak++; if (level === "hard" && !online) s.hardWin = (s.hardWin || 0) + 1; s.best = Math.max(s.best, s.streak);
     coins = Math.round((30 + reward) * mult + Math.min(s.streak, 5) * 4); xp = Math.round(30 * mult);
     questEvent(s, "win");
   } else if (outcome === "loss") { s.losses++; s.streak = 0; coins = 8; xp = 10; }
   else { coins = 15; xp = 15; }
   s.coins += coins; s.xp += xp;
+  s.hist.unshift({ g: game, o: outcome[0], on: online ? 1 : 0, p: String(opp).slice(0, 14), d: today().slice(5) });
+  s.hist.length = Math.min(s.hist.length, 10);
   save(s);
   return { coins, xp };
 }
+
+// Achievements are derived from the save, so nothing extra has to be stored.
+export const BADGES = [
+  { id: "first", icon: "🥇", name: "اولین برد", test: (s) => s.wins >= 1 },
+  { id: "w10", icon: "🏅", name: "۱۰ برد", test: (s) => s.wins >= 10 },
+  { id: "w50", icon: "👑", name: "۵۰ برد", test: (s) => s.wins >= 50 },
+  { id: "st3", icon: "🔥", name: "۳ برد پیاپی", test: (s) => s.best >= 3 },
+  { id: "st7", icon: "⚡", name: "۷ برد پیاپی", test: (s) => s.best >= 7 },
+  { id: "on1", icon: "🌐", name: "برد آنلاین", test: (s) => s.online.w >= 1 },
+  { id: "hard", icon: "🐉", name: "شکست ربات استاد", test: (s) => s.hardWin >= 1 },
+  { id: "all", icon: "🎮", name: "همه‌بازی‌ها", test: (s) => Object.keys(s.games).length >= 7 },
+  { id: "lv5", icon: "⭐", name: "سطح ۵", test: (s) => LEVEL_OF(s.xp) >= 5 },
+  { id: "rich", icon: "💰", name: "۱۰۰۰ سکه", test: (s) => s.coins >= 1000 },
+];
+export const TITLES = ["تازه‌وارد", "بازیکن", "حرفه‌ای", "استاد", "قهرمان", "اسطوره"];
+export const titleOf = (s) => TITLES[Math.min(TITLES.length - 1, Math.floor((LEVEL_OF(s.xp) - 1) / 3))];

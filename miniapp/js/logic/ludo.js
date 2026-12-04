@@ -49,8 +49,16 @@ export function newGame(colors, human = colors[colors.length - 1], rnd = Math.ra
   return { colors, human, pos, turn: Math.floor(rnd() * colors.length), roll: null, sixes: 0, winner: null };
 }
 
-export function rollDie(rnd = Math.random) {
-  return 1 + Math.floor(rnd() * 6);
+// A six is worth more here than on a fair die: players kept waiting forever to leave the yard.
+// p6 is the chance of a six; pass sixChance() for the current player.
+export function rollDie(rnd = Math.random, p6 = 1 / 6) {
+  if (rnd() < p6) return 6;
+  return 1 + Math.floor(rnd() * 5);
+}
+// Nobody on the track yet -> big boost, otherwise a mild one.
+export function sixChance(g, color) {
+  const onBoard = g.pos[color].some((p) => p > 0 && p < HOME);
+  return onBoard ? 0.22 : 0.4;
 }
 
 export function legalMoves(g, color, roll) {

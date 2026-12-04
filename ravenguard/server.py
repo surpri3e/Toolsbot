@@ -7,9 +7,11 @@ import os
 import signal
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import __version__
+from .arena import Arena
 from .guard import Guard
 from .store import GitHubBackend, Store
 from .tg import TG
@@ -31,6 +33,7 @@ class App:
         self.secret = derive(token, "secret:", 40)
         self.started = time.time()
         self.received = 0
+        self.arena = Arena(token)
 
     def make_handler(self):
         app = self
@@ -44,12 +47,55 @@ class App:
 
             def _send(self, code, body=b"ok", ctype="text/plain; charset=utf-8"):
                 self.send_response(code)
+                if self.path.startswith("/api/"):
+                    self.send_header("Access-Control-Allow-Origin", "*")  # tickets, not cookies, identify players
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
 
+            def _json(self, obj, code=200):
+                self._send(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json")
+
+            def do_OPTIONS(self):
+                self.send_response(204)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                self.send_header("Access-Control-Max-Age", "600")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def _api(self, method, body):
+                u = urllib.parse.urlparse(self.path)
+                q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+                a = app.arena
+                num = lambda k, d=0: int(q.get(k, d)) if str(q.get(k, d)).lstrip("-").isdigit() else d
+                if method == "GET" and u.path == "/api/match":
+                    return self._json(a.match(q.get("ticket", ""), num("wait")))
+                if method == "GET" and u.path == "/api/poll":
+                    return self._json(a.poll(q.get("ticket", ""), max(0, num("after")), num("wait")))
+                if method == "GET" and u.path == "/api/stats":
+                    return self._json(a.stats())
+                if method == "POST":
+                    t = str(body.get("ticket", ""))
+                    if u.path == "/api/join":
+                        ticket, err = a.join(str(body.get("game", "")), str(body.get("name", "")), str(body.get("emoji", "")),
+                                             str(body.get("initData", "")))
+                        return self._json({"ok": True, "ticket": ticket} if ticket else {"ok": False, "error": err}, 200 if ticket else 400)
+                    if u.path == "/api/cancel":
+                        return self._json({"ok": a.cancel(t)})
+                    if u.path == "/api/send":
+                        return self._json(a.send(t, body.get("msg")))
+                    if u.path == "/api/roll":
+                        return self._json(a.roll(t, body.get("kind")))
+                    if u.path == "/api/leave":
+                        return self._json({"ok": a.leave(t)})
+                return self._send(404, b"not found")
+
             def do_GET(self):
+                if self.path.startswith("/api/"):
+                    return self._api("GET", {})
                 if self.path in ("/", "/health"):
                     info = {"ok": True, "version": __version__, "uptime": int(time.time() - app.started),
                             "queue": app.pool.q.qsize(), "dropped": app.pool.dropped,
@@ -62,6 +108,15 @@ class App:
                     length = int(self.headers.get("Content-Length") or 0)
                 except ValueError:
                     length = -1
+                if self.path.startswith("/api/"):
+                    if not 0 <= length <= 20_000:
+                        return self._send(413, b"too large")
+                    try:
+                        body = json.loads(self.rfile.read(length) or b"{}")
+                        assert isinstance(body, dict)
+                    except Exception:
+                        return self._json({"ok": False, "error": "bad json"}, 400)
+                    return self._api("POST", body)
                 if self.path != app.path or not 0 < length <= 1_000_000:
                     self.rfile.read(max(0, min(length, 1_000_000)))
                     return self._send(404, b"not found")
@@ -126,6 +181,7 @@ def main():
         sched.every(30, guard.night_tick)
         sched.every(30, guard.schedule_tick)
         sched.every(300, guard.sweep)
+        sched.every(30, app.arena.sweep)
         sched.every(int(os.getenv("SAVE_EVERY", "60")), store.flush)
 
     threading.Thread(target=boot, name="boot", daemon=True).start()

@@ -1,6 +1,6 @@
 import * as L from "../logic/ludo.js";
 import { sfx, sleep, confetti, fa } from "../core/fx.js";
-import { LEVELS, el, playersBar, shell } from "./common.js";
+import { el, oppOf, playersBar, shell } from "./common.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const COLORS = ["#3b82f6", "#f5b301", "#ef4444", "#22c55e"];
@@ -18,19 +18,21 @@ const PIPS = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7,
 const ROT = { 1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180] };
 
 export function mount(host, ctx) {
-  const four = ctx.mode === 4;
+  const online = !!ctx.net;
+  const four = !online && ctx.mode === 4;
   const colors = four ? [0, 1, 2, 3] : [1, 3];
   const human = 3;
   const rnd = Math.random;
   const g = L.newGame(colors, human, rnd);
+  if (online) g.turn = ctx.net.seat === 1 ? colors.indexOf(human) : colors.indexOf(1); // seat 1 starts; each side sees itself as green
   let alive = true, captures = 0, resolveRoll = null, resolvePick = null, canPick = new Set();
   const disp = {};
   const sh = shell(host, four ? "منچ ۴ نفره" : "منچ ۲ نفره");
   sh.back.onclick = () => ctx.exit();
   sh.again.onclick = () => ctx.restart();
 
-  const lv = LEVELS[ctx.level];
-  const bar = playersBar(colors.map((c) => ({ color: COLORS[c], name: c === human ? "تو" : four ? `ربات ${NAMES[c]}` : lv.bot, icon: c === human ? "😎" : lv.emoji })));
+  const lv = oppOf(ctx);
+  const bar = playersBar(colors.map((c) => ({ color: COLORS[c], name: c === human ? "تو" : four ? `ربات ${NAMES[c]}` : lv.name, icon: c === human ? "😎" : lv.icon })));
   sh.stage.before(bar.el);
   const hint = el(`<div class="hint"></div>`);
 
@@ -159,9 +161,13 @@ export function mount(host, ctx) {
         say("نوبت توئه! تاس رو بنداز"); rollBtn.disabled = false; rollBtn.classList.add("pulse");
         await new Promise((r) => { resolveRoll = r; });
         rollBtn.disabled = true; rollBtn.classList.remove("pulse");
-      } else { say(`${NAMES[color]} داره فکر می‌کنه…`); rollBtn.disabled = true; await sleep(700); }
+      } else { say(`${online ? lv.name : NAMES[color]} ${online ? "داره بازی می‌کنه…" : "داره فکر می‌کنه…"}`); rollBtn.disabled = true; await sleep(700); }
       if (!alive) return;
-      roll = L.rollDie(rnd);
+      if (online) {
+        if (mine) roll = await ctx.net.roll(L.sixChance(g, color) > 0.3 ? "yard" : "ludo");
+        else { const m = await ctx.net.next(); if (!m || !alive) return; if (m.t === "resign") return ctx.finish("win"); roll = m.v; }
+        if (!roll) return;
+      } else roll = L.rollDie(rnd, L.sixChance(g, color));
       await showDice(roll);
       if (!alive) return;
       const moves = L.legalMoves(g, color, roll);
@@ -173,7 +179,11 @@ export function mount(host, ctx) {
           say("یه مهره رو انتخاب کن"); canPick = new Set(moves); layout();
           idx = await new Promise((r) => { resolvePick = r; });
           canPick = new Set(); layout();
+        } else if (online && !mine) {
+          const m = await ctx.net.next(); if (!m || !alive) return; if (m.t === "resign") return ctx.finish("win");
+          idx = m.idx;
         } else { await sleep(mine ? 380 : 450); idx = mine ? moves[0] : L.botMove(g, color, roll, ctx.level, rnd); }
+        if (online && mine) ctx.net.send({ t: "move", idx });
         if (!alive) return;
         const res = await animate(color, idx, roll);
         extra = res.extra;

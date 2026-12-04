@@ -1,6 +1,6 @@
 import * as D from "../logic/dots.js";
 import { sfx, sleep, confetti } from "../core/fx.js";
-import { LEVELS, el, playersBar, shell } from "./common.js";
+import { el, oppOf, playersBar, shell } from "./common.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const S = 20, O = 10;
@@ -8,14 +8,14 @@ const COL = ["", "#4de1ff", "#ff5fa2"];
 const mk = (tag, a, p) => { const n = document.createElementNS(NS, tag); for (const k in a) n.setAttribute(k, a[k]); p?.appendChild(n); return n; };
 
 export function mount(host, ctx) {
-  const lv = LEVELS[ctx.level];
+  const online = !!ctx.net, opp = oppOf(ctx), me = online ? ctx.net.seat : 1;
   const sh = shell(host, "نقطه‌جعبه");
-  sh.back.onclick = () => ctx.exit(); sh.again.onclick = () => ctx.restart();
-  const bar = playersBar([{ color: COL[1], name: "تو", icon: "😎" }, { color: COL[2], name: lv.bot, icon: lv.emoji }]);
+  sh.back.onclick = () => ctx.exit(); sh.again.onclick = () => (online ? ctx.exit() : ctx.restart());
+  const bar = playersBar([1, 2].map((q) => ({ color: COL[q], name: q === me ? "تو" : opp.name, icon: q === me ? "😎" : opp.icon })));
   sh.stage.before(bar.el);
   const hint = el(`<div class="hint"></div>`);
   const s = D.newState();
-  let turn = Math.random() < 0.5 ? 1 : 2, busy = false, alive = true;
+  let turn = online ? 1 : Math.random() < 0.5 ? 1 : 2, busy = false, alive = true;
   const wrap = el(`<div class="gboard"></div>`);
   const svg = mk("svg", { viewBox: "0 0 100 100", class: "dotsvg" }, wrap);
   const boxLayer = mk("g", {}, svg), edgeLayer = mk("g", {}, svg), dotLayer = mk("g", {}, svg);
@@ -50,7 +50,7 @@ export function mount(host, ctx) {
   };
   const geo = (e) => { const { h, r, c } = D.edgeGeometry(e); const x1 = O + c * S, y1 = O + r * S; return h ? [x1, y1, x1 + S, y1] : [x1, y1, x1, y1 + S]; };
   svg.addEventListener("pointerdown", (ev) => {
-    if (busy || turn !== 1) return;
+    if (busy || turn !== me) return;
     const [x, y] = pt(ev), d = dotAt(x, y);
     if (!d) return;
     drag = d; svg.setPointerCapture(ev.pointerId); sfx.tap();
@@ -61,7 +61,7 @@ export function mount(host, ctx) {
     if (e === null) { preview.setAttribute("opacity", 0); return; }
     const [x1, y1, x2, y2] = geo(e);
     for (const [k, v] of [["x1", x1], ["y1", y1], ["x2", x2], ["y2", y2]]) preview.setAttribute(k, v);
-    preview.setAttribute("stroke", COL[1]); preview.setAttribute("opacity", 0.9);
+    preview.setAttribute("stroke", COL[me]); preview.setAttribute("opacity", 0.9);
   });
   const end = (ev) => {
     if (!drag) return;
@@ -79,7 +79,7 @@ export function mount(host, ctx) {
       const g = mk("g", { class: "box", style: `transform-origin:${O + c * S + S / 2}px ${O + r * S + S / 2}px` }, boxLayer);
       mk("rect", { x: O + c * S + 2.5, y: O + r * S + 2.5, width: S - 5, height: S - 5, rx: 4, fill: COL[who], opacity: 0.35 }, g);
       const t = mk("text", { x: O + c * S + S / 2, y: O + r * S + S / 2 + 3.5, "text-anchor": "middle", "font-size": 9, fill: "#fff", "font-weight": 800 }, g);
-      t.textContent = who === 1 ? "ت" : "ر";
+      t.textContent = who === me ? "ت" : "ر";
     });
     boxes.length ? sfx.home() : sfx.tap();
     const sc = D.score(s); bar.score(0, sc[0]); bar.score(1, sc[1]);
@@ -88,30 +88,37 @@ export function mount(host, ctx) {
     if (!D.isOver(s)) return false;
     busy = true; bar.turn(-1);
     const [a, b] = D.score(s);
-    a > b ? (sfx.win(), confetti()) : a < b && sfx.lose();
-    await sleep(900); if (alive) ctx.finish(a > b ? "win" : a < b ? "loss" : "draw");
+    const mineScore = me === 1 ? a : b, theirs = me === 1 ? b : a;
+    mineScore > theirs ? (sfx.win(), confetti()) : mineScore < theirs && sfx.lose();
+    await sleep(900); if (alive) ctx.finish(mineScore > theirs ? "win" : mineScore < theirs ? "loss" : "draw");
     return true;
   }
   async function human(e) {
-    if (busy || turn !== 1 || s.edges[e]) return;
-    const done = D.play(s, e, 1); draw(e, 1, done);
+    if (busy || turn !== me || s.edges[e]) return;
+    const done = D.play(s, e, me); draw(e, me, done);
+    if (online) ctx.net.send({ t: "move", e });
     if (await finishCheck()) return;
     if (done.length) { hint.textContent = "جعبه گرفتی! دوباره بازی کن"; return; }
-    turn = 2; await bot();
+    turn = 3 - me; await bot();
   }
   async function bot() {
     busy = true;
-    while (alive && turn === 2) {
-      bar.turn(1); hint.textContent = `${lv.bot} داره بازی می‌کنه…`;
-      await sleep(600); if (!alive) return;
-      const e = D.botMove(s, 2, ctx.level);
-      const done = D.play(s, e, 2); draw(e, 2, done);
+    const them = 3 - me;
+    while (alive && turn === them) {
+      bar.turn(them - 1); hint.textContent = `${opp.name} داره بازی می‌کنه…`;
+      let e;
+      if (online) {
+        const msg = await ctx.net.next(); if (!msg || !alive) return;
+        if (msg.t === "resign") return ctx.finish("win");
+        e = msg.e;
+      } else { await sleep(600); if (!alive) return; e = D.botMove(s, them, ctx.level); }
+      const done = D.play(s, e, them); draw(e, them, done);
       if (await finishCheck()) return;
-      if (!done.length) turn = 1;
+      if (!done.length) turn = me;
     }
-    busy = false; bar.turn(0); hint.textContent = "نوبت توئه؛ از یک نقطه انگشتت رو بکش";
+    busy = false; bar.turn(me - 1); hint.textContent = "نوبت توئه؛ از یک نقطه انگشتت رو بکش";
   }
   bar.score(0, 0); bar.score(1, 0);
-  if (turn === 2) bot(); else { bar.turn(0); hint.textContent = "تو شروع می‌کنی؛ از یک نقطه انگشتت رو به نقطه کناری بکش"; }
+  if (turn !== me) bot(); else { bar.turn(me - 1); hint.textContent = "تو شروع می‌کنی؛ از یک نقطه انگشتت رو به نقطه کناری بکش"; }
   return () => { alive = false; };
 }

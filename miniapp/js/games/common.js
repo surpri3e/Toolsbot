@@ -30,3 +30,6 @@ export function shell(host, title, onBack) {
   host.append(top, stage);
   return { top, stage, back, again };
 }
+
+// Who the opponent is: a bot (from the chosen level) or a real player found online (ctx.opp).
+export const oppOf = (ctx) => (ctx.net ? { name: ctx.opp?.name || "حریف", icon: ctx.opp?.emoji || "🧑" } : { name: LEVELS[ctx.level].bot, icon: LEVELS[ctx.level].emoji });
