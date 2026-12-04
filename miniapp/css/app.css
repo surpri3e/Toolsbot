@@ -225,3 +225,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .grow .gi{font-size:24px;width:34px;text-align:center}.grow .gn{display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px}.grow .gn small{color:var(--mute)}
 .grow .bar{height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}.grow .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--cyan))}
 button.round{color:var(--ink)}
+.tile.t8{background:linear-gradient(150deg,rgba(34,211,238,.45),rgba(255,95,162,.2))}
+.tile.t9{background:linear-gradient(150deg,rgba(255,211,107,.4),rgba(239,68,68,.22))}
+.tile.t10{background:linear-gradient(150deg,rgba(168,85,247,.5),rgba(34,211,238,.18))}
+.tile.t11{background:linear-gradient(150deg,rgba(34,197,94,.45),rgba(245,179,1,.22))}
+.tile.big{min-height:230px}.tile.big svg.art{width:52%;top:6px;left:4px}

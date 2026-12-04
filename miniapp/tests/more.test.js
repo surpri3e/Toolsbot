@@ -191,3 +191,35 @@ test("snakes: self-play for 2..4 players always finishes", () => {
     assert.notEqual(g.winner, null);
   }
 });
+
+// ---------------------------------------------------------------- 2048
+import * as G from "../js/logic/g2048.js";
+const mk = (rows) => rows.map((r) => r.map((v) => (v ? G.newTile(v) : null)));
+const vals = (g) => g.map((r) => r.map((t) => (t ? t.v : 0)));
+test("2048: slides and merges once per pair, in every direction", () => {
+  assert.deepEqual(vals(G.slide(mk([[2, 2, 2, 2], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]), 0).grid)[0], [4, 4, 0, 0]);
+  assert.deepEqual(vals(G.slide(mk([[2, 2, 4, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]), 2).grid)[0], [0, 0, 4, 4]);
+  assert.deepEqual(vals(G.slide(mk([[2, 0, 0, 0], [2, 0, 0, 0], [4, 0, 0, 0], [4, 0, 0, 0]]), 1).grid).map((r) => r[0]), [4, 8, 0, 0]);
+  assert.deepEqual(vals(G.slide(mk([[2, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [2, 0, 0, 0]]), 3).grid).map((r) => r[0]), [0, 0, 0, 4]);
+  const r = G.slide(mk([[2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]), 0);
+  assert.equal(r.gained, 4); assert.ok(r.moved);
+  assert.equal(r.moves.length, 2);
+});
+test("2048: a blocked move is not a move; game over detection", () => {
+  const full = mk([[2, 4, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2]]);
+  assert.equal(G.canMove(full), false);
+  assert.equal(G.slide(mk([[2, 4, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]), 0).moved, false);
+  assert.ok(G.canMove(mk([[2, 2, 4, 8], [4, 8, 2, 4], [2, 4, 8, 2], [4, 2, 4, 8]])));
+});
+test("2048: random play keeps the tile sum growing by 2 or 4 per move", () => {
+  let g = G.emptyGrid(); G.addRandom(g); G.addRandom(g);
+  let sum = g.flat().reduce((s, t) => s + (t ? t.v : 0), 0);
+  for (let i = 0; i < 200 && G.canMove(g); i++) {
+    const r = G.slide(g, i % 4);
+    if (!r.moved) continue;
+    g = r.grid;
+    const before = sum; sum = g.flat().reduce((s, t) => s + (t ? t.v : 0), 0);
+    assert.equal(sum, before);                       // merging conserves the sum
+    const a = G.addRandom(g); sum += a.tile.v;
+  }
+});

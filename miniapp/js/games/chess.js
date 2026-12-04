@@ -2,20 +2,7 @@ import * as C from "../logic/chess.js";
 import { sfx, sleep, confetti, fa } from "../core/fx.js";
 import { el, oppOf, playersBar, shell } from "./common.js";
 
-// ---- piece artwork: inline SVG silhouettes (no image assets). 1 pawn .. 6 king
-const ART = {
-  1: `<circle cx="25" cy="14" r="6.5"/><path d="M19.5 22.5h11l-1 3c3 2.5 5 6.5 5.5 12H15c.5-5.5 2.5-9.5 5.5-12z"/><rect x="12" y="37.5" width="26" height="6" rx="2.8"/>`,
-  2: `<path d="M15 41c0-8 1.5-14 6.5-17-2.5-.5-5 .8-7 3.5l-2.5-2.5c2-5 6-10 11-12.5l1-5.5 3.5 3.5c8 1.5 12 9 11.5 17-.5 5-.5 9 .5 12.5z"/><rect x="12" y="39.5" width="27" height="5" rx="2.4"/>`,
-  3: `<circle cx="25" cy="7.5" r="2.8"/><path d="M25 10c6.5 4.5 9 11 5 16.5-1 1.5-1.2 3 0 4.5H20c1.2-1.5 1-3 0-4.5-4-5.5-1.5-12 5-16.5z"/><path d="M17.5 31h15l1.5 4.5H16z"/><rect x="12" y="35.5" width="26" height="7" rx="2.8"/>`,
-  4: `<path d="M13 9h6v4h3V9h6v4h3V9h6v8.5H13z"/><path d="M16 17.5h18l1.5 18.5h-21z"/><rect x="11" y="36" width="28" height="6.5" rx="2.8"/>`,
-  5: `<path d="M10 35 8 15l8 9 3-13 6 12 6-12 3 13 8-9-2 20z"/><circle cx="8" cy="13" r="2.5"/><circle cx="19" cy="9.5" r="2.5"/><circle cx="31" cy="9.5" r="2.5"/><circle cx="42" cy="13" r="2.5"/><rect x="11" y="35" width="28" height="7.5" rx="3"/>`,
-  6: `<path d="M23 3h4v4.5h4.5v4H27V16h-4v-4.5h-4.5v-4H23z"/><path d="M25 17.5c8.5 0 13.5 5.5 11.5 13L38.5 37h-27l2-6.5C11.5 23 16.5 17.5 25 17.5z"/><rect x="10.5" y="37" width="29" height="6.5" rx="3"/>`,
-};
-const DETAIL = { 2: `<circle cx="26" cy="16.5" r="1.6" class="ch-eye"/>`, 3: `<path d="M22 21.5l7-6.5" class="ch-cut"/>` };
-const pieceSvg = (t, col) => `<svg viewBox="0 0 50 50" class="ch-p ${col > 0 ? "w" : "b"}"><g fill="url(#chg-${col > 0 ? "w" : "b"})" stroke-linejoin="round">${ART[t]}</g>${DETAIL[t] || ""}</svg>`;
-const DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-<linearGradient id="chg-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9cfb9"/></linearGradient>
-<linearGradient id="chg-b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7d68bd"/><stop offset="1" stop-color="#21183f"/></linearGradient></defs></svg>`;
+import { DEFS, pieceSvg } from "./chessart.js";
 
 const REASONS = { checkmate: "کیش‌ومات!", stalemate: "پات؛ بازی مساوی شد", insufficient: "مهره کافی نیست؛ مساوی", fifty: "قانون ۵۰ حرکت؛ مساوی", repetition: "تکرار سه‌باره؛ مساوی" };
 const FILES = "abcdefgh";
@@ -64,10 +51,12 @@ export function mount(host, ctx) {
   }
   const pieces = new Map();
   const place = (node, sq) => { const [x, y] = pos(sq); node.style.transform = `translate(${x * 100}%,${y * 100}%)`; };
+  let k = 0;
   st.b.forEach((v, sq) => {
     if (!v) return;
-    const n = el(`<div class="ch-pc">${pieceSvg(Math.abs(v), v)}</div>`);
+    const n = el(`<div class="ch-pc drop" style="--d:${(k++) * 28}ms">${pieceSvg(Math.abs(v), v)}</div>`);
     place(n, sq); layer.appendChild(n); pieces.set(sq, n);
+    setTimeout(() => n.classList.remove("drop"), 1200);
   });
 
   function paint() {
@@ -83,6 +72,19 @@ export function mount(host, ctx) {
   }
   const isCapture = (s, m) => s.b[m.to] !== 0 || (Math.abs(s.b[m.from]) === 1 && m.to === s.ep);
 
+  // sparks flying out of the square where a piece was taken
+  function burst(sq, col) {
+    const [x, y] = pos(sq), b = el(`<div class="ch-burst" style="left:${x * 12.5}%;top:${y * 12.5}%"></div>`);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * 6.283 + Math.random() * 0.5, d = 26 + Math.random() * 24;
+      b.appendChild(el(`<i style="--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d}px;background:${col > 0 ? "#fff3c9" : "#9b86ff"}"></i>`));
+    }
+    layer.appendChild(b); later(() => b.remove(), 800);
+  }
+  function banner(text, bad) {
+    const n = el(`<div class="ch-banner ${bad ? "bad" : ""}">${text}</div>`);
+    board.appendChild(n); later(() => n.remove(), 1500);
+  }
   function trays() {
     const mk = (types, adv) => types.slice().sort((a, b) => b - a).map((t, i) => `<span class="ch-ct" style="z-index:${i}">${pieceSvg(t, 0 - 1 * 0 || 0)}</span>`).join("");
     const render = (node, takenColour, adv) => {
@@ -103,12 +105,14 @@ export function mount(host, ctx) {
       const ce = pieces.get(capSq);
       lost[-col].push(Math.abs(before.b[capSq]));
       pieces.delete(capSq);
-      if (ce) { ce.classList.add("gone"); later(() => ce.remove(), 260); }
+      if (ce) { later(() => { ce.classList.add("gone"); burst(capSq, col); }, 220); later(() => ce.remove(), 700); }
+      board.classList.add("shake"); later(() => board.classList.remove("shake"), 420);
     }
     const node = pieces.get(m.from);
     pieces.delete(m.from); pieces.set(m.to, node);
     place(node, m.to);
-    node.classList.add("lift"); later(() => node.classList.remove("lift"), 300);
+    node.style.setProperty("--hop", t === 2 ? "-46%" : "-24%");
+    node.classList.add("lift", "hop"); later(() => node.classList.remove("lift", "hop"), 460);
     if (t === 6 && Math.abs(m.to - m.from) === 2) {
       const [rf, rt] = m.to > m.from ? [m.from + 3, m.from + 1] : [m.from - 4, m.from - 1];
       const rn = pieces.get(rf); pieces.delete(rf); pieces.set(rt, rn); place(rn, rt);
@@ -117,8 +121,8 @@ export function mount(host, ctx) {
     return capSq >= 0;
   }
 
-  function clearSel() { sel = -1; targets = []; paint(); }
-  function select(sq) { sel = sq; targets = C.legalMoves(st, sq); paint(); }
+  function clearSel() { pieces.forEach((n) => n.classList.remove("up")); sel = -1; targets = []; paint(); }
+  function select(sq) { pieces.forEach((n) => n.classList.remove("up")); pieces.get(sq)?.classList.add("up"); sel = sq; targets = C.legalMoves(st, sq); paint(); }
 
   function onSquare(sq) {
     if (!alive || over || busy || picking || st.turn !== mySide) return;
@@ -162,7 +166,9 @@ export function mount(host, ctx) {
     took ? sfx.capture() : sfx.land();
     paint(); trays();
     bar.turn(st.turn === mySide ? 0 : 1);
-    if (s.over) return finish(s);
+    pieces.forEach((n) => n.classList.remove("chk-k"));
+    if (s.check && !s.over) { pieces.get(chkSq)?.classList.add("chk-k"); banner("کیش!", st.turn === mySide); sfx.capture(); }
+    if (s.over) { if (s.reason === "checkmate") { pieces.get(chkSq)?.classList.add("fall"); later(() => banner("کیش‌ومات!", st.turn === mySide), 300); } return finish(s); }
     hint.textContent = s.check ? (st.turn === mySide ? "کیش! پادشاهت در خطره ⚠️" : "کیش! 💥") : st.turn === mySide ? "نوبت توئه؛ یک مهره رو لمس کن" : online ? `${opp.name} داره بازی می‌کنه…` : "";
   }
 

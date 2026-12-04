@@ -1,6 +1,7 @@
 /* chess view */
-.ch-wrap{width:min(96vw,460px);display:flex;flex-direction:column;gap:6px;align-items:stretch}
-.ch-board{position:relative;aspect-ratio:1;border-radius:16px;overflow:hidden;box-shadow:0 22px 44px rgba(0,0,0,.55),0 0 0 6px rgba(255,255,255,.1),inset 0 0 0 1px rgba(255,255,255,.2);background:#120a36}
+.ch-wrap{width:min(100vw,calc(100vh - 285px),540px);display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.ch-board{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;box-shadow:0 26px 50px rgba(0,0,0,.6),0 0 0 5px rgba(255,255,255,.09),inset 0 0 0 1px rgba(255,255,255,.25);background:#120a36}
+.ch-board.shake{animation:chshake .4s}@keyframes chshake{20%{transform:translate(-3px,2px)}40%{transform:translate(3px,-2px)}60%{transform:translate(-2px,-1px)}80%{transform:translate(2px,1px)}}
 .ch-grid{position:absolute;inset:0;display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr)}
 .ch-sq{position:relative;cursor:pointer}
 .ch-sq.l{background:linear-gradient(145deg,#e4defa,#c5bbee)}
@@ -16,18 +17,37 @@
 @keyframes chpop{from{transform:translate(-50%,-50%) scale(.2)}}
 .ch-sq.cap:after{animation:none}
 .ch-pieces{position:absolute;inset:0;pointer-events:none}
-.ch-pc{position:absolute;left:0;top:0;width:12.5%;height:12.5%;transition:transform .28s cubic-bezier(.3,.9,.4,1.1);will-change:transform;padding:0}
-.ch-pc.lift{z-index:5}
-.ch-pc.lift svg{animation:chlift .28s}
-@keyframes chlift{50%{transform:translateY(-10%) scale(1.16)}}
-.ch-pc.gone{opacity:0;transform-origin:center;transition:opacity .25s;z-index:0}
-.ch-p{width:100%;height:100%;display:block;overflow:visible}
-.ch-p.w{filter:drop-shadow(0 2px 1.5px rgba(30,15,80,.55))}
-.ch-p.w g{stroke:#5a4d38;stroke-width:1.5}
-.ch-p.b{filter:drop-shadow(0 0 1px rgba(255,255,255,.85)) drop-shadow(0 2px 1.5px rgba(0,0,0,.5))}
-.ch-p.b g{stroke:#0b0820;stroke-width:1.5}
-.ch-p.w .ch-eye{fill:#5a4d38}.ch-p.b .ch-eye{fill:#e4defa}
-.ch-p.w .ch-cut{stroke:#5a4d38;stroke-width:2;stroke-linecap:round}.ch-p.b .ch-cut{stroke:#c9bdf5;stroke-width:2;stroke-linecap:round}
+.ch-pc{position:absolute;left:0;top:0;width:12.5%;height:12.5%;transition:transform .4s cubic-bezier(.35,.8,.3,1);will-change:transform}
+.ch-pc.lift{z-index:6}
+.ch-pc.hop .ch-p{animation:chhop .42s cubic-bezier(.3,.7,.4,1)}
+.ch-pc.hop .ch-sh{animation:chshd .42s}
+@keyframes chhop{45%{transform:translateY(var(--hop,-24%)) scale(1.2)}}
+@keyframes chshd{45%{transform:scale(.7);opacity:.35}}
+.ch-pc.gone{opacity:0;transform-origin:center;transition:opacity .3s,filter .3s;filter:blur(3px);z-index:0}
+.ch-pc.gone .ch-p{animation:chdie .3s forwards}@keyframes chdie{to{transform:scale(1.5) rotate(18deg)}}
+.ch-pc.drop .ch-p{animation:chdrop .55s cubic-bezier(.3,1.5,.5,1) both;animation-delay:var(--d,0ms)}
+@keyframes chdrop{from{transform:translateY(-260%) scale(1.4);opacity:0}60%{opacity:1}}
+.ch-pc.chk-k .ch-p{animation:chchk .7s infinite alternate}
+@keyframes chchk{to{filter:drop-shadow(0 0 7px #ff3c5a) drop-shadow(0 0 14px #ff3c5a)}}
+.ch-pc.fall .ch-p{animation:none;transform:rotate(78deg) translate(10%,12%);transition:transform .6s cubic-bezier(.5,0,.8,.4);opacity:.85}
+.ch-p{width:100%;height:100%;display:block;overflow:visible;transition:filter .2s}
+.ch-sh{fill:rgba(8,3,30,.5);filter:blur(1.4px)}
+.ch-p.w g{stroke:#5d4f33;stroke-width:1.5}.ch-p.b g{stroke:#04020f;stroke-width:1.6}
+.ch-p.b{filter:drop-shadow(0 0 .8px rgba(190,170,255,.8))}
+.ch-spec{fill:none;stroke-linecap:round;stroke-width:2.6}
+.ch-p.w .ch-spec{stroke:rgba(255,255,255,.75)}.ch-p.b .ch-spec{stroke:rgba(215,200,255,.5)}
+.ch-p.w .ch-eye{fill:#4c3f27}.ch-p.b .ch-eye{fill:#e4defa}
+.ch-p.w .ch-cut{stroke:#5d4f33;stroke-width:1.8;stroke-linecap:round}.ch-p.b .ch-cut{stroke:#cfc2ff;stroke-width:1.8;stroke-linecap:round}
+.ch-sq.sel .x{}
+.ch-burst{position:absolute;width:12.5%;height:12.5%;pointer-events:none;z-index:9}
+.ch-burst i{position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px;border-radius:50%;animation:chspark .7s ease-out forwards}
+@keyframes chspark{to{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0}}
+.ch-banner{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);z-index:12;pointer-events:none;padding:8px 26px;border-radius:16px;font-size:30px;font-weight:900;color:#fff;background:linear-gradient(135deg,rgba(255,80,110,.92),rgba(180,30,90,.92));box-shadow:0 10px 30px rgba(0,0,0,.5);animation:chban 1.4s forwards}
+.ch-banner:not(.bad){background:linear-gradient(135deg,rgba(124,92,255,.95),rgba(40,190,230,.92))}
+@keyframes chban{0%{transform:translate(-50%,-50%) scale(.3);opacity:0}15%{transform:translate(-50%,-50%) scale(1.15);opacity:1}25%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{transform:translate(-50%,-30%) scale(1);opacity:0}}
+.ch-sq.sel .ch-sq-glow{}
+.ch-pc.up .ch-p{animation:chbob .8s infinite alternate}
+@keyframes chbob{to{transform:translateY(-8%)}}
 .ch-tray{display:flex;align-items:center;min-height:26px;padding:0 6px;gap:0}
 .ch-ct{width:22px;height:22px;margin-inline-end:-7px;display:inline-block}
 .ch-adv{margin-inline-start:14px;font-size:13px;color:var(--gold)}

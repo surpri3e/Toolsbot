@@ -121,7 +121,7 @@ export const BADGES = [
   { id: "st7", icon: "⚡", name: "۷ برد پیاپی", test: (s) => s.best >= 7 },
   { id: "on1", icon: "🌐", name: "برد آنلاین", test: (s) => s.online.w >= 1 },
   { id: "hard", icon: "🐉", name: "شکست ربات استاد", test: (s) => s.hardWin >= 1 },
-  { id: "all", icon: "🎮", name: "همه‌بازی‌ها", test: (s) => Object.keys(s.games).length >= 7 },
+  { id: "all", icon: "🎮", name: "همه‌بازی‌ها", test: (s) => Object.keys(s.games).length >= 8 },
   { id: "lv5", icon: "⭐", name: "سطح ۵", test: (s) => LEVEL_OF(s.xp) >= 5 },
   { id: "rich", icon: "💰", name: "۱۰۰۰ سکه", test: (s) => s.coins >= 1000 },
 ];
