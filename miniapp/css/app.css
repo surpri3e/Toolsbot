@@ -254,7 +254,7 @@ button.round{color:var(--ink)}
 .tile{transform-style:preserve-3d;will-change:transform}
 .ttt.n5{grid-template-columns:repeat(5,1fr);gap:6px}.ttt.n5 .cell{border-radius:14px}.ttt.n5 .mark{width:78%;height:78%}
 .ballz-info{display:flex;gap:14px;justify-content:center;font-size:13px;color:var(--mute);margin-bottom:6px}.ballz-info b{color:#fff;font-size:15px}
-canvas.ballz{width:min(100vw,calc((100dvh - 190px) * 350 / 560),460px);aspect-ratio:350/560;border-radius:18px;background:linear-gradient(180deg,rgba(124,92,255,.14),rgba(77,225,255,.06));border:1px solid rgba(255,255,255,.12);display:block}
+canvas.ballz{box-shadow:0 10px 40px rgba(60,30,160,.45);width:min(100vw,calc((100dvh - 190px) * 350 / 514),460px);border-radius:18px;background:linear-gradient(180deg,rgba(124,92,255,.14),rgba(77,225,255,.06));border:1px solid rgba(255,255,255,.12);display:block}
 .bz-ff{margin-top:6px}
 .tile.t12{background:linear-gradient(150deg,rgba(124,92,255,.55),rgba(255,95,162,.2))}
 .bz-ff[hidden]{display:none}
