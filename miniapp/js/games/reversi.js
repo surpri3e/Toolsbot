@@ -11,7 +11,7 @@ export function mount(host, ctx) {
   const sh = shell(host, "اتللو");
   sh.back.onclick = () => ctx.exit(); sh.again.onclick = () => ctx.restart();
   addResign(sh, () => { if (over) return; over = true; if (online) ctx.net.send({ t: "resign" }); ctx.finish("loss"); });
-  const bar = playersBar([{ color: me === 1 ? "#6b6b9a" : "#f1f1ff", name: `تو (${me === 1 ? "سیاه" : "سفید"})`, icon: "😎" },
+  const bar = playersBar([{ color: me === 1 ? "#6b6b9a" : "#f1f1ff", name: `تو (${me === 1 ? "سیاه" : "سفید"})`, icon: (ctx.meIcon || "😎") },
     { color: me === 1 ? "#f1f1ff" : "#6b6b9a", name: `${opp.name} (${me === 1 ? "سفید" : "سیاه"})`, icon: opp.icon }]);
   sh.stage.before(bar.el);
   const hint = el(`<div class="hint"></div>`);

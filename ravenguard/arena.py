@@ -12,7 +12,7 @@ import threading
 import time
 import urllib.parse
 
-GAMES = {"ludo", "connect4", "ttt", "dots", "chess", "checkers", "reversi", "snakes"}
+GAMES = {"ludo", "connect4", "ttt", "dots", "chess", "checkers", "reversi", "snakes","rps"}
 MAX_WAITING, MAX_ROOMS, MAX_MSGS, MAX_MSG_BYTES = 500, 3000, 600, 600
 STALE_WAITING = 20      # a queued player who stopped polling is dropped
 GONE_AFTER = 45         # no poll from the opponent for this long -> they left
@@ -62,7 +62,7 @@ class Arena:
         self.joined_at = {}
 
     # ------------------------------------------------------------------ joining
-    def join(self, game, name, emoji, init_data):
+    def join(self, game, name, emoji, init_data, photo=""):
         if game not in GAMES:
             return None, "بازی نامعتبر"
         user = verify_init_data(init_data or "", self.token, now=self.clock) if self.token else None
@@ -71,6 +71,7 @@ class Arena:
         uid = user["id"] if user else "anon-" + secrets.token_hex(4)
         name = (name or (user or {}).get("first_name") or "بازیکن")[:24]
         emoji = (emoji or "🧑")[:4]
+        photo = photo if isinstance(photo, str) and photo.startswith("https://") and len(photo) <= 300 and '"' not in photo and "'" not in photo and "<" not in photo else ""
         now = self.clock()
         with self.lock:
             if now - self.joined_at.get(uid, 0) < 0.8:
@@ -82,7 +83,7 @@ class Arena:
             if len(self.waiting) >= MAX_WAITING or len(self.rooms) >= MAX_ROOMS:
                 return None, "سرور شلوغ است؛ کمی بعد دوباره امتحان کنید"
             ticket = secrets.token_hex(12)
-            me = {"game": game, "uid": uid, "name": name, "emoji": emoji, "seen": now, "room": None, "seat": None}
+            me = {"game": game, "uid": uid, "name": name, "emoji": emoji, "photo": photo, "seen": now, "room": None, "seat": None}
             other = next((t for t, w in self.waiting.items() if w["game"] == game and w["uid"] != uid and w["room"] is None
                           and now - w["seen"] < STALE_WAITING), None)
             self.waiting[ticket] = me
@@ -97,7 +98,7 @@ class Arena:
         self.rng.shuffle(order)
         for seat, t in enumerate(order, 1):
             w = self.waiting[t]
-            room.seats[seat] = {"ticket": t, "uid": w["uid"], "name": w["name"], "emoji": w["emoji"], "seen": now}
+            room.seats[seat] = {"ticket": t, "uid": w["uid"], "name": w["name"], "emoji": w["emoji"], "photo": w["photo"], "seen": now}
             w["room"], w["seat"] = rid, seat
             self.tickets[t] = (rid, seat)
         self.rooms[rid] = room
@@ -115,7 +116,7 @@ class Arena:
                     room = self.rooms[w["room"]]
                     opp = room.seats[3 - w["seat"]]
                     return {"status": "matched", "room": room.id, "seat": w["seat"], "game": room.game,
-                            "opp": {"name": opp["name"], "emoji": opp["emoji"]}}
+                            "opp": {"name": opp["name"], "emoji": opp["emoji"], "photo": opp["photo"]}}
             if self.clock() >= end:
                 return {"status": "waiting"}
             time.sleep(0.25)

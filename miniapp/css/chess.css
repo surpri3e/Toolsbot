@@ -1,5 +1,5 @@
 /* chess view */
-.ch-wrap{width:min(100vw,calc(100vh - 285px),540px);display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.ch-wrap{width:min(100vw,calc(100dvh - 215px),560px);display:flex;flex-direction:column;gap:6px;align-items:stretch}
 .ch-board{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;box-shadow:0 26px 50px rgba(0,0,0,.6),0 0 0 5px rgba(255,255,255,.09),inset 0 0 0 1px rgba(255,255,255,.25);background:#120a36}
 .ch-board.shake{animation:chshake .4s}@keyframes chshake{20%{transform:translate(-3px,2px)}40%{transform:translate(3px,-2px)}60%{transform:translate(-2px,-1px)}80%{transform:translate(2px,1px)}}
 .ch-grid{position:absolute;inset:0;display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr)}

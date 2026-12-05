@@ -99,21 +99,21 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .sw.on{background:var(--ok)}.sw.on:after{right:25px}
 
 /* game shell */
-.gtop{display:flex;align-items:center;gap:10px;padding:10px 14px}
-.round{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;font-size:20px}
-.gtop h2{flex:1;margin:0;font-size:18px}
-.players{display:flex;gap:8px;justify-content:center;padding:0 14px;margin-bottom:8px}
-.pl{flex:1;max-width:190px;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:16px;background:var(--glass);border:1px solid var(--line);transition:.25s;font-size:13px}
-.pl i{width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font-style:normal;font-size:14px;background:var(--pc,#888);box-shadow:inset 0 -3px 4px rgba(0,0,0,.25),0 0 0 2px rgba(255,255,255,.3)}
+.gtop{display:flex;align-items:center;gap:8px;padding:6px 12px 2px}
+.round{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:16px}
+.gtop h2{flex:1;margin:0;font-size:15px}
+.players{display:flex;gap:6px;justify-content:center;padding:0 10px;margin-bottom:2px}
+.pl{flex:1;max-width:190px;display:flex;align-items:center;gap:7px;padding:4px 8px;border-radius:16px;background:var(--glass);border:1px solid var(--line);transition:.25s;font-size:13px}
+.pl i{width:24px;height:24px;overflow:hidden;border-radius:50%;flex:none;display:grid;place-items:center;font-style:normal;font-size:14px;background:var(--pc,#888);box-shadow:inset 0 -3px 4px rgba(0,0,0,.25),0 0 0 2px rgba(255,255,255,.3)}
 .pl b{display:block;font-size:13px}.pl small{color:var(--mute);font-size:11px}
 .pl.turn{border-color:var(--pc,#fff);box-shadow:0 0 18px -2px var(--pc,#fff);transform:translateY(-2px)}
 .pl.turn i{animation:pulse 1s infinite}
 @keyframes pulse{50%{transform:scale(1.18)}}
-.stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:0 10px 18px;min-height:0}
+.stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:0 0 10px;min-height:0}
 .hint{min-height:22px;color:var(--mute);font-size:13.5px;text-align:center}
 
 /* ludo board */
-.lboard{width:min(100%,calc(100vh - 330px),460px);aspect-ratio:1;border-radius:20px;padding:6px;background:linear-gradient(145deg,rgba(255,255,255,.25),rgba(255,255,255,.04));box-shadow:0 20px 40px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.2)}
+.lboard{width:min(100%,calc(100dvh - 285px),520px);aspect-ratio:1;border-radius:20px;padding:6px;background:linear-gradient(145deg,rgba(255,255,255,.25),rgba(255,255,255,.04));box-shadow:0 20px 40px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.2)}
 .lboard svg{width:100%;height:100%;display:block;border-radius:14px;overflow:visible}
 .tok{transition:transform .2s cubic-bezier(.3,.9,.4,1.2);cursor:default}
 .tok.can{cursor:pointer}
@@ -136,7 +136,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 
 /* grid games */
 .gboard{padding:10px;border-radius:22px;background:linear-gradient(150deg,rgba(255,255,255,.18),rgba(255,255,255,.04));box-shadow:0 20px 40px rgba(0,0,0,.45)}
-.c4{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;width:min(92vw,400px);padding:8px;border-radius:16px;background:linear-gradient(160deg,#3a2c9a,#1d1466);box-shadow:inset 0 4px 10px rgba(0,0,0,.4)}
+.c4{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;width:min(98vw,calc((100dvh - 230px) * 1.12),520px);padding:8px;border-radius:16px;background:linear-gradient(160deg,#3a2c9a,#1d1466);box-shadow:inset 0 4px 10px rgba(0,0,0,.4)}
 .c4 .col{display:flex;flex-direction:column;gap:6px;cursor:pointer;border-radius:10px;padding:2px}
 .c4 .col:active,.c4 .col.hover{background:rgba(255,255,255,.1)}
 .slot{aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 50% 40%,#0b0830,#17104f);box-shadow:inset 0 4px 6px rgba(0,0,0,.6),0 1px 0 rgba(255,255,255,.18);position:relative;overflow:hidden}
@@ -151,7 +151,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .cell.win{background:rgba(52,211,153,.28);border-color:var(--ok);box-shadow:0 0 24px rgba(52,211,153,.5)}
 .mark path{stroke-dasharray:90;stroke-dashoffset:90;animation:draw .35s forwards}.mark circle{stroke-dasharray:160;stroke-dashoffset:160;animation:draw .4s forwards}
 @keyframes draw{to{stroke-dashoffset:0}}
-.dotsvg{width:min(94vw,420px);touch-action:none}
+.dotsvg{width:min(98vw,calc(100dvh - 230px),520px);touch-action:none}
 .edge{cursor:pointer}
 .edge.free:hover line.vis{stroke:rgba(255,255,255,.5)}
 .box{animation:pop .35s both}
@@ -181,8 +181,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 @keyframes fl{to{transform:translateY(-60px);opacity:0}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 .tile.wide{grid-column:1/-1;min-height:130px}.tile.wide svg.art{width:30%}
-.ttt.big{width:min(94vw,calc(100vh - 300px),460px);gap:12px}.ttt.big .cell{border-radius:26px;background:linear-gradient(145deg,rgba(255,255,255,.14),rgba(255,255,255,.05))}
-.pl small{white-space:nowrap}
+.ttt.big{width:min(96vw,calc(100dvh - 230px),520px);gap:12px}.ttt.big .cell{border-radius:26px;background:linear-gradient(145deg,rgba(255,255,255,.14),rgba(255,255,255,.05))}
+.pl small{white-space:nowrap}.pl i img{width:100%;height:100%;object-fit:cover}
 /* v2: online lobby, profile, new tiles */
 .tile.t4{background:linear-gradient(150deg,rgba(124,92,255,.5),rgba(34,211,238,.22))}
 .tile.t5{background:linear-gradient(150deg,rgba(239,68,68,.42),rgba(255,211,107,.16))}
@@ -206,7 +206,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .ogrid button span{font-size:28px}
 .avgrid{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:10px 0 14px}
 .avgrid button{min-width:46px;height:46px;padding:0 10px;border-radius:14px;background:var(--glass);border:1.5px solid var(--line);font-size:24px}
-.avgrid button:last-child{font-size:12px}
+.avgrid button:first-child{font-size:12px}
 .avgrid button.on{border-color:var(--gold);background:rgba(255,211,107,.18)}
 .inp{width:100%;padding:13px 14px;margin-bottom:10px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink);font:inherit;font-size:15px;text-align:right;user-select:text;-webkit-user-select:text;outline:0}
 .inp:focus{border-color:var(--a)}
@@ -230,3 +230,31 @@ button.round{color:var(--ink)}
 .tile.t10{background:linear-gradient(150deg,rgba(168,85,247,.5),rgba(34,211,238,.18))}
 .tile.t11{background:linear-gradient(150deg,rgba(34,197,94,.45),rgba(245,179,1,.22))}
 .tile.big{min-height:230px}.tile.big svg.art{width:52%;top:6px;left:4px}
+
+/* splash: a 3D cube of game icons, then the hub tiles fly in */
+.splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;background:radial-gradient(90% 60% at 50% 40%,#2b1b6b,#0b0820 75%);transition:opacity .7s,transform .7s cubic-bezier(.6,0,.9,.4)}
+.splash.out{opacity:0;transform:scale(1.35);pointer-events:none}
+.splash .stage3d{width:120px;height:120px;perspective:600px;margin-top:-20px}
+.splash .cube3d{position:relative;width:120px;height:120px;transform-style:preserve-3d;animation:cubespin 3.6s cubic-bezier(.5,.1,.3,1) infinite}
+.splash .cube3d b{position:absolute;inset:0;display:grid;place-items:center;font-size:56px;border-radius:22px;background:linear-gradient(145deg,rgba(255,255,255,.22),rgba(124,92,255,.35));border:1px solid rgba(255,255,255,.35);backdrop-filter:blur(4px);box-shadow:inset 0 0 30px rgba(255,255,255,.18),0 0 40px rgba(124,92,255,.5)}
+.cube3d b:nth-child(1){transform:translateZ(60px)}.cube3d b:nth-child(2){transform:rotateY(90deg) translateZ(60px)}.cube3d b:nth-child(3){transform:rotateY(180deg) translateZ(60px)}
+.cube3d b:nth-child(4){transform:rotateY(-90deg) translateZ(60px)}.cube3d b:nth-child(5){transform:rotateX(90deg) translateZ(60px)}.cube3d b:nth-child(6){transform:rotateX(-90deg) translateZ(60px)}
+@keyframes cubespin{0%{transform:rotateX(-20deg) rotateY(0)}50%{transform:rotateX(-30deg) rotateY(200deg) scale(1.12)}100%{transform:rotateX(-20deg) rotateY(360deg)}}
+.splash .floor{position:absolute;top:calc(50% + 40px);width:150px;height:30px;border-radius:50%;background:radial-gradient(closest-side,rgba(124,92,255,.7),transparent);filter:blur(6px);animation:floor 3.6s infinite}
+@keyframes floor{50%{transform:scale(1.3);opacity:.6}}
+.splash h1{margin:0;font-size:34px;letter-spacing:.5px;background:linear-gradient(90deg,#fff,#ffd36b,#ff9bd2,#fff);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 2.4s linear infinite,titlein .9s cubic-bezier(.2,.9,.3,1.2) both}
+@keyframes shine{to{background-position:-300% 0}}@keyframes titlein{from{transform:translateY(40px) scale(.6) rotateX(70deg);opacity:0}}
+.splash p{margin:-24px 0 0;color:var(--mute);font-size:13px;animation:titlein 1s .15s both}
+.splash .ld{width:150px;height:5px;border-radius:3px;background:rgba(255,255,255,.14);overflow:hidden}.splash .ld i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cyan),var(--pink));animation:ld 1.8s cubic-bezier(.4,0,.2,1) forwards}
+@keyframes ld{to{width:100%}}
+.splash .sp{position:absolute;inset:0;overflow:hidden;pointer-events:none}.splash .sp i{position:absolute;bottom:-20px;font-style:normal;opacity:.5;animation:rise linear infinite}
+@keyframes rise{to{transform:translateY(-110vh) rotate(360deg);opacity:0}}
+.tile,.hero,.onl,.quest{animation:tilein .7s cubic-bezier(.2,.9,.25,1.1) both;animation-delay:calc(var(--i,0) * 70ms + .1s);transform-origin:50% 100%}
+@keyframes tilein{from{opacity:0;transform:perspective(700px) rotateX(-40deg) translateY(50px) scale(.9)}}
+.tile{transform-style:preserve-3d;will-change:transform}
+.ttt.n5{grid-template-columns:repeat(5,1fr);gap:6px}.ttt.n5 .cell{border-radius:14px}.ttt.n5 .mark{width:78%;height:78%}
+.ballz-info{display:flex;gap:14px;justify-content:center;font-size:13px;color:var(--mute);margin-bottom:6px}.ballz-info b{color:#fff;font-size:15px}
+canvas.ballz{width:min(100vw,calc((100dvh - 190px) * 350 / 560),460px);aspect-ratio:350/560;border-radius:18px;background:linear-gradient(180deg,rgba(124,92,255,.14),rgba(77,225,255,.06));border:1px solid rgba(255,255,255,.12);display:block}
+.bz-ff{margin-top:6px}
+.tile.t12{background:linear-gradient(150deg,rgba(124,92,255,.55),rgba(255,95,162,.2))}
+.bz-ff[hidden]{display:none}

@@ -12,13 +12,13 @@ async function call(path, body, { timeout = 30000 } = {}) {
 const initData = () => { try { return window.Telegram?.WebApp?.initData || ""; } catch { return ""; } };
 
 // Starts searching. Returns {cancel(), result: Promise<{net, opp}|null>, onWait(cb)}; null result = cancelled.
-export function search(game, { name, emoji }, onStatus = () => {}) {
+export function search(game, { name, emoji, photo }, onStatus = () => {}) {
   let cancelled = false, ticket = null;
   const result = (async () => {
     onStatus("wake");
     let j;
     for (let i = 0; i < 3 && !cancelled; i++) {
-      try { j = await call("/api/join", { game, name, emoji, initData: initData() }, { timeout: 60000 }); break; } catch { await sleep(1500); }
+      try { j = await call("/api/join", { game, name, emoji, photo: photo || "", initData: initData() }, { timeout: 60000 }); break; } catch { await sleep(1500); }
     }
     if (cancelled) return null;
     if (!j) throw new Error("offline");

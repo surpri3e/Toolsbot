@@ -15,7 +15,7 @@ export function mount(host, ctx) {
   let alive = true, resolveRoll = null;
   const sh = shell(host, "مار و پله");
   sh.back.onclick = () => ctx.exit(); sh.again.onclick = () => (online ? ctx.exit() : ctx.restart());
-  const bar = playersBar(Array.from({ length: n }, (_, i) => ({ color: PC[i], name: i === me ? "تو" : n > 2 ? `ربات ${i}` : opp.name, icon: i === me ? "😎" : opp.icon })));
+  const bar = playersBar(Array.from({ length: n }, (_, i) => ({ color: PC[i], name: i === me ? "تو" : n > 2 ? `ربات ${i}` : opp.name, icon: i === me ? (ctx.meIcon || "😎") : opp.icon })));
   sh.stage.before(bar.el);
   const hint = el(`<div class="hint"></div>`);
 

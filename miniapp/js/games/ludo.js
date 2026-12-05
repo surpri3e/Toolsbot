@@ -32,7 +32,7 @@ export function mount(host, ctx) {
   sh.again.onclick = () => ctx.restart();
 
   const lv = oppOf(ctx);
-  const bar = playersBar(colors.map((c) => ({ color: COLORS[c], name: c === human ? "تو" : four ? `ربات ${NAMES[c]}` : lv.name, icon: c === human ? "😎" : lv.icon })));
+  const bar = playersBar(colors.map((c) => ({ color: COLORS[c], name: c === human ? "تو" : four ? `ربات ${NAMES[c]}` : lv.name, icon: c === human ? (ctx.meIcon || "😎") : lv.icon })));
   sh.stage.before(bar.el);
   const hint = el(`<div class="hint"></div>`);
 

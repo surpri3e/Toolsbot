@@ -12,18 +12,20 @@ export function mount(host, ctx) {
   const sh = shell(host, "دوز");
   sh.back.onclick = () => ctx.exit(); sh.again.onclick = () => (online ? ctx.exit() : ctx.restart());
   const colors = ["#4de1ff", "#ffd36b"], sym = ["ضربدر", "دایره"];
-  const bar = playersBar([1, 2].map((s) => ({ color: colors[s - 1], name: s === me ? `تو (${sym[s - 1]})` : `${opp.name} (${sym[s - 1]})`, icon: s === me ? "😎" : opp.icon })));
+  const bar = playersBar([1, 2].map((s) => ({ color: colors[s - 1], name: s === me ? `تو (${sym[s - 1]})` : `${opp.name} (${sym[s - 1]})`, icon: s === me ? (ctx.meIcon || "😎") : opp.icon })));
   sh.stage.before(bar.el);
+  const N = online ? 3 : Number(ctx.mode) === 5 ? 5 : 3, K = N === 5 ? 4 : 3;
   const hint = el(`<div class="hint"></div>`);
-  const b = T.newBoard();
+  const b = N === 3 ? T.newBoard() : T.newBoardN(N);
+  const win = () => (N === 3 ? T.winner(b) : T.winnerN(b, N, K));
   let busy = false, alive = true, turn = 1;
-  const grid = el(`<div class="ttt big"></div>`);
+  const grid = el(`<div class="ttt big n${N}" style="--n:${N}"></div>`);
   const cells = b.map((_, i) => { const c = el(`<button class="cell" aria-label="خانه ${i + 1}"></button>`); c.onclick = () => mine(i); grid.appendChild(c); return c; });
   sh.stage.append(grid, hint);
 
   const put = (i, who) => { b[i] = who; cells[i].innerHTML = who === 1 ? X : O; sfx.tap(); };
   async function end() {
-    const w = T.winner(b);
+    const w = win();
     if (w) {
       w.line.forEach((i) => cells[i].classList.add("win")); busy = true; bar.turn(-1);
       w.who === me ? (sfx.win(), confetti()) : sfx.lose();
@@ -46,11 +48,11 @@ export function mount(host, ctx) {
       const msg = await ctx.net.next(); if (!msg || !alive) return;
       if (msg.t === "resign") return ctx.finish("win");
       m = msg.i;
-    } else { await sleep(550); if (!alive) return; m = T.botMove(b, 3 - me, ctx.level); }
+    } else { await sleep(550); if (!alive) return; m = N === 3 ? T.botMove(b, 3 - me, ctx.level) : T.botMoveN(b, N, K, 3 - me, ctx.level); }
     put(m, 3 - me);
     if (await end()) return;
     turn = me; busy = false; bar.turn(me - 1); hint.textContent = "نوبت توئه";
   }
-  if (me === 2) theirs(); else { bar.turn(0); hint.textContent = "تو شروع می‌کنی"; }
+  if (me === 2) theirs(); else { bar.turn(0); hint.textContent = N === 5 ? "۴ تا در یک ردیف بساز" : "تو شروع می‌کنی"; }
   return () => { alive = false; };
 }

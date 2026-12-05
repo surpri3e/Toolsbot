@@ -1,5 +1,5 @@
-// Dots and boxes on a 5x5 dot grid (4x4 boxes). 40 edges: ids 0..19 horizontal, 20..39 vertical.
-export const N = 4; // boxes per side
+// Dots and boxes on a 6x6 dot grid (5x5 boxes). 60 edges: ids 0..29 horizontal, 30..59 vertical.
+export const N = 5; // boxes per side
 export const EDGES = 2 * N * (N + 1);
 export const hId = (r, c) => r * N + c; // r 0..N, c 0..N-1
 export const vId = (r, c) => N * (N + 1) + r * (N + 1) + c; // r 0..N-1, c 0..N

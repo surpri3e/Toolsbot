@@ -10,7 +10,8 @@ const toastEl = document.getElementById("toast");
 let st = null, view = "hub", destroyGame = null, lastGame = null, activeNet = null, netDone = false;
 const me = tg.user();
 const myName = () => st.profile.name || me.name;
-const myEmoji = () => st.profile.emoji || "😎";
+const myEmoji = () => st.profile.emoji || "";
+const myIcon = () => (st.profile.emoji && st.profile.emoji !== "📷" ? st.profile.emoji : me.photo) || "😎";
 
 const SIDE = (a, b) => ({ key: "side", label: "انتخاب تو", choices: [[a[0], a[1]], [b[0], b[1]], ["random", "شانسی 🎲"]] });
 const GAMES = {
@@ -19,9 +20,10 @@ const GAMES = {
   airhockey: { name: "هاکی هوایی", desc: "سریع و پرهیجان؛ ۵ گل اول", cls: "t8", tag: "جدید", mod: "./games/airhockey.js", emoji: "🏒", net: false },
   rps: { name: "سنگ کاغذ قیچی", desc: "۵ دست؛ ذهن حریف رو بخون", cls: "t9", tag: "جدید", mod: "./games/rps.js", emoji: "✌️" },
   memory: { name: "حافظه", desc: "جفت‌ها رو پیدا کن", cls: "t10", tag: "جدید", mod: "./games/memory.js", emoji: "🧠", net: false },
+  ballz: { name: "توپ‌باز", desc: "توپ بزن؛ مستطیل‌ها رو بشکن", cls: "t12", tag: "جدید", mod: "./games/ballz.js", emoji: "⚪", net: false, solo: true },
   g2048: { name: "۲۰۴۸", desc: "تک‌نفره؛ رکورد بزن", cls: "t7", tag: "جدید", mod: "./games/g2048.js", emoji: "🔢", net: false, solo: true },
   connect4: { name: "چهار در ردیف", desc: "۴ تا مهره رو به‌هم وصل کن", cls: "t1", mod: "./games/connect4.js", emoji: "🔴" },
-  ttt: { name: "دوز", desc: "سریع و حرفه‌ای", cls: "t2", mod: "./games/tictactoe.js", emoji: "❌", opt: SIDE(["x", "ضربدر ❌"], ["o", "دایره ⭕"]) },
+  ttt: { name: "دوز", desc: "سریع و حرفه‌ای", cls: "t2", mod: "./games/tictactoe.js", emoji: "❌", opt: SIDE(["x", "ضربدر ❌"], ["o", "دایره ⭕"]), modes: [[3, "کلاسیک ۳×۳", "سه تا در ردیف"], [5, "بزرگ ۵×۵", "چهار تا در ردیف"]] },
   dots: { name: "نقطه‌جعبه", desc: "با کشیدن انگشت خط بکش", cls: "t3", mod: "./games/dots.js", emoji: "🔲" },
   checkers: { name: "دامه", desc: "بپر و بزن؛ شاه شو", cls: "t5", mod: "./games/checkers.js", emoji: "⚫", opt: SIDE(["first", "اول شروع کن"], ["second", "دوم"]) },
   reversi: { name: "اتللو", desc: "مهره‌ها رو برگردون", cls: "t6", mod: "./games/reversi.js", emoji: "⚪", opt: SIDE(["first", "اول شروع کن"], ["second", "دوم"]) },
@@ -36,6 +38,7 @@ const ART = {
   airhockey: `<svg class="art" viewBox="0 0 120 120"><rect x="22" y="6" width="76" height="108" rx="12" fill="#1d1766" stroke="#4de1ff" stroke-width="3"/><path d="M22 60h76" stroke="#4de1ff" stroke-width="2" opacity=".7"/><circle cx="60" cy="60" r="14" fill="none" stroke="#4de1ff" stroke-width="2" opacity=".7"/><circle cx="60" cy="30" r="11" fill="#ff5fa2"/><circle cx="60" cy="30" r="6" fill="none" stroke="#fff" opacity=".6"/><circle cx="48" cy="86" r="11" fill="#4de1ff"/><circle cx="48" cy="86" r="6" fill="none" stroke="#fff" opacity=".6"/><circle cx="66" cy="62" r="6" fill="#ffd36b"/></svg>`,
   rps: `<svg class="art" viewBox="0 0 120 120"><text x="6" y="62" font-size="46">✊</text><text x="58" y="62" font-size="46">✋</text><text x="30" y="108" font-size="46">✌️</text></svg>`,
   memory: `<svg class="art" viewBox="0 0 120 120"><g transform="rotate(-10 40 60)"><rect x="12" y="24" width="46" height="62" rx="9" fill="#7c5cff"/><text x="35" y="66" font-size="26" text-anchor="middle" fill="#fff" opacity=".8">❔</text></g><g transform="rotate(9 84 60)"><rect x="60" y="30" width="46" height="62" rx="9" fill="#fff"/><text x="83" y="70" font-size="30" text-anchor="middle">🦊</text></g></svg>`,
+  ballz: `<svg class="art" viewBox="0 0 120 120"><rect x="12" y="12" width="44" height="34" rx="8" fill="#ff5fa2"/><rect x="64" y="12" width="44" height="34" rx="8" fill="#7c5cff"/><rect x="38" y="52" width="44" height="34" rx="8" fill="#4de1ff"/><g fill="#fff" font-size="18" font-weight="800" text-anchor="middle"><text x="34" y="36">12</text><text x="86" y="36">7</text><text x="60" y="76">3</text></g><circle cx="60" cy="106" r="6" fill="#ffd36b"/><path d="M60 100 82 88M60 100 40 58" stroke="#fff" stroke-dasharray="3 5" stroke-width="3" stroke-linecap="round"/></svg>`,
   g2048: `<svg class="art" viewBox="0 0 120 120"><rect x="10" y="10" width="100" height="100" rx="14" fill="rgba(255,255,255,.14)"/><rect x="16" y="16" width="44" height="44" rx="8" fill="#f2b179"/><text x="38" y="46" font-size="20" font-weight="900" text-anchor="middle" fill="#fff">8</text><rect x="64" y="16" width="44" height="44" rx="8" fill="#f65e3b"/><text x="86" y="46" font-size="20" font-weight="900" text-anchor="middle" fill="#fff">64</text><rect x="16" y="64" width="44" height="44" rx="8" fill="#eee4da"/><text x="38" y="94" font-size="20" font-weight="900" text-anchor="middle" fill="#776e65">2</text><rect x="64" y="64" width="44" height="44" rx="8" fill="#edc22e"/><text x="86" y="94" font-size="17" font-weight="900" text-anchor="middle" fill="#fff">512</text></svg>`,
   checkers: `<svg class="art" viewBox="0 0 120 120"><defs><radialGradient id="ck1" cx=".35" cy=".3"><stop offset="0" stop-color="#ffb3bd"/><stop offset=".6" stop-color="#ef4444"/><stop offset="1" stop-color="#7a0f1e"/></radialGradient><radialGradient id="ck2" cx=".35" cy=".3"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#c7c2ea"/><stop offset="1" stop-color="#5a5490"/></radialGradient></defs>${[0,1,2,3].map((r)=>[0,1,2,3].map((c)=>(r+c)%2?`<rect x="${12+c*24}" y="${12+r*24}" width="24" height="24" fill="rgba(124,92,255,.5)"/>`:`<rect x="${12+c*24}" y="${12+r*24}" width="24" height="24" fill="rgba(255,255,255,.14)"/>`).join("")).join("")}<circle cx="60" cy="36" r="9.5" fill="url(#ck1)" stroke="#fff" stroke-opacity=".6"/><circle cx="84" cy="60" r="9.5" fill="url(#ck2)" stroke="#fff" stroke-opacity=".6"/><circle cx="36" cy="84" r="9.5" fill="url(#ck1)" stroke="#fff" stroke-opacity=".6"/><path d="M30 80l6-5 6 5-1 5H31Z" fill="#ffd36b"/></svg>`,
   reversi: `<svg class="art" viewBox="0 0 120 120"><defs><radialGradient id="rb" cx=".35" cy=".3"><stop offset="0" stop-color="#7a7aa8"/><stop offset=".5" stop-color="#1b1740"/><stop offset="1" stop-color="#000"/></radialGradient><radialGradient id="rw" cx=".35" cy=".3"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#d7d2f5"/><stop offset="1" stop-color="#8d86c9"/></radialGradient></defs><rect x="10" y="10" width="100" height="100" rx="14" fill="#1f9d6b" opacity=".85"/>${[1,2,3].map((i)=>`<path d="M${10+i*25} 10v100M10 ${10+i*25}h100" stroke="rgba(0,0,0,.25)"/>`).join("")}<circle cx="47" cy="47" r="14" fill="url(#rw)"/><circle cx="73" cy="47" r="14" fill="url(#rb)"/><circle cx="47" cy="73" r="14" fill="url(#rb)"/><circle cx="73" cy="73" r="14" fill="url(#rw)"/><circle cx="99" cy="47" r="4" fill="#ffd36b" opacity=".9"/></svg>`,
@@ -62,7 +65,8 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 function avatar(size = 52, withLevel = true) {
   const photo = !st.profile.emoji || st.profile.emoji === "📷" ? me.photo : "";
-  return `<div class="ava" style="--frame:${frameCss()};width:${size}px;height:${size}px"><span style="font-size:${size * 0.5}px">${photo ? `<img src="${photo}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}${photo ? "" : myEmoji()}</span>${withLevel ? `<b>${fa(lvl())}</b>` : ""}</div>`;
+  const face = photo ? "" : st.profile.emoji && st.profile.emoji !== "📷" ? st.profile.emoji : esc([...myName()][0] || "؟");
+  return `<div class="ava" style="--frame:${frameCss()};width:${size}px;height:${size}px"><span style="font-size:${size * 0.5}px">${photo ? `<img src="${photo}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}${face}</span>${withLevel ? `<b>${fa(lvl())}</b>` : ""}</div>`;
 }
 function topbar() {
   const l = lvl(), lo = S.XP_FOR(l), hi = S.XP_FOR(l + 1), pct = Math.round(((st.xp - lo) / (hi - lo)) * 100);
@@ -79,17 +83,17 @@ function nav() {
 function hubView() {
   S.ensureQuests(st);
   const can = st.daily !== S.today();
-  const tiles = Object.entries(GAMES).map(([id, g]) => {
+  const tiles = Object.entries(GAMES).map(([id, g], idx) => {
     const p = st.games[id];
-    return `<button class="tile glass ${g.cls}" data-game="${id}">${g.tag ? `<span class="tag">${g.tag}</span>` : ""}${ART[id]}<h4>${g.name}</h4><span class="d">${p ? `${fa(p.w)} برد از ${fa(p.p)} بازی` : g.desc}</span></button>`;
+    return `<button class="tile glass ${g.cls}" data-game="${id}" style="--i:${idx + 3}">${g.tag ? `<span class="tag">${g.tag}</span>` : ""}${ART[id]}<h4>${g.name}</h4><span class="d">${p ? `${fa(p.w)} برد از ${fa(p.p)} بازی` : g.desc}</span></button>`;
   }).join("");
   const quests = st.quest.items.map((it) => {
     const q = S.QUESTS.find((x) => x.id === it.id);
     return `<div class="quest glass ${it.done ? "done" : ""}"><div class="q">${q.text}<div class="bar"><i style="width:${(it.n / q.goal) * 100}%"></i></div></div>${it.n >= q.goal && !it.done ? `<button class="btn" style="padding:7px 14px;font-size:13px" data-claim="${it.id}">بگیر</button>` : `<div class="rw"><span class="coin"></span>${fa(q.reward)}</div>`}</div>`;
   }).join("");
   return `${topbar()}<div class="screen">
-   <div class="hero glass"><div class="gift">🎁</div><div style="flex:1"><h3>هدیه روزانه</h3><p>${can ? "هر روز سر بزن، جایزه‌ات بزرگ‌تر میشه" : "امروز گرفتی؛ فردا دوباره بیا"}</p></div><button class="btn" id="daily" ${can ? "" : "disabled"}>${can ? "بگیر" : "✓"}</button></div>
-   <button class="onl glass" id="online"><span class="radar"><i></i><i></i><b>🌐</b></span><span style="flex:1;text-align:right"><b>بازی آنلاین با آدم‌ها</b><small>حریف واقعی پیدا کن؛ ۳۰٪ جایزه بیشتر</small></span><span class="go">◀</span></button>
+   <div class="hero glass" style="--i:0"><div class="gift">🎁</div><div style="flex:1"><h3>هدیه روزانه</h3><p>${can ? "هر روز سر بزن، جایزه‌ات بزرگ‌تر میشه" : "امروز گرفتی؛ فردا دوباره بیا"}</p></div><button class="btn" id="daily" ${can ? "" : "disabled"}>${can ? "بگیر" : "✓"}</button></div>
+   <button class="onl glass" id="online" style="--i:1"><span class="radar"><i></i><i></i><b>🌐</b></span><span style="flex:1;text-align:right"><b>بازی آنلاین با آدم‌ها</b><small>حریف واقعی پیدا کن؛ ۳۰٪ جایزه بیشتر</small></span><span class="go">◀</span></button>
    <div class="sec"><h3>🎮 بازی کن</h3><small>با ربات یا آنلاین</small></div><div class="tiles">${tiles}</div>
    <div class="sec"><h3>🎯 ماموریت‌های امروز</h3></div>${quests}</div>${nav()}`;
 }
@@ -97,7 +101,7 @@ function storeView(tab = "theme") {
   const cat = { theme: S.THEMES, dice: S.DICE, frame: S.FRAMES }[tab];
   const pv = (it) => tab === "theme" ? `<div class="pv" style="background:linear-gradient(145deg,${it.a},${it.b})"><div style="width:56px;height:56px;border-radius:14px;background:${it.board};box-shadow:inset 0 0 0 2px rgba(255,255,255,.25)"></div></div>`
     : tab === "dice" ? `<div class="pv" style="background:rgba(255,255,255,.06)"><div class="dpv" style="--dface:${it.face};--dpip:${it.pip}"></div></div>`
-    : `<div class="pv" style="background:rgba(255,255,255,.06)"><div class="ava" style="--frame:${it.css};width:64px;height:64px"><span style="font-size:30px">${myEmoji()}</span></div></div>`;
+    : `<div class="pv" style="background:rgba(255,255,255,.06)"><div class="ava" style="--frame:${it.css};width:64px;height:64px"><span style="font-size:30px">${st.profile.emoji && st.profile.emoji !== "📷" ? st.profile.emoji : esc([...myName()][0] || "؟")}</span></div></div>`;
   const items = cat.map((it) => {
     const own = st.owned[tab].includes(it.id), eq = st.eq[tab] === it.id;
     const act = eq ? `<button class="btn ghost" disabled style="box-shadow:none">انتخاب‌شده ✓</button>` : own ? `<button class="btn violet" data-eq="${it.id}" style="box-shadow:0 3px 0 #3d24a8">استفاده</button>` : `<button class="btn" data-buy="${it.id}"><span class="coin" style="width:16px;height:16px"></span>${fa(it.price)}</button>`;
@@ -140,11 +144,16 @@ function wire() {
   app.querySelectorAll("[data-buy]").forEach((b) => (b.onclick = () => buy(b.dataset.buy)));
   app.querySelectorAll("[data-eq]").forEach((b) => (b.onclick = () => { st.eq[render.tab || "theme"] = b.dataset.eq; S.save(st); sfx.tap(); render(); }));
   app.querySelectorAll("[data-claim]").forEach((b) => (b.onclick = () => claim(b.dataset.claim)));
+  app.querySelectorAll(".tile").forEach((t) => {
+    t.addEventListener("pointermove", (e) => { const r = t.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5; t.style.transition = "transform .08s"; t.style.transform = `perspective(600px) rotateY(${x * 14}deg) rotateX(${-y * 14}deg) scale(1.02)`; });
+    const reset = () => { t.style.transition = "transform .3s"; t.style.transform = ""; };
+    t.addEventListener("pointerleave", reset); t.addEventListener("pointerup", reset); t.addEventListener("pointercancel", reset);
+  });
   const d = app.querySelector("#daily"); if (d) d.onclick = daily;
   const on = app.querySelector("#online"); if (on) on.onclick = () => { sfx.tap(); pickOnline(); };
   const ed = app.querySelector("#edit"); if (ed) ed.onclick = () => { sfx.tap(); editProfile(); };
   const sn = app.querySelector("#snd"); if (sn) sn.onclick = () => { st.sound = !st.sound; S.save(st); render(); sfx.tap(); };
-  const sh = app.querySelector("#share"); if (sh) sh.onclick = () => tg.share("بیا با هم بازی کنیم! 🎲");
+  const sh = app.querySelector("#share"); if (sh) sh.onclick = () => tg.share("بیا توی بازی‌خانه ریون باهم بازی کنیم! 🎲♞");
 }
 function buy(id) {
   const tab = render.tab || "theme", it = { theme: S.THEMES, dice: S.DICE, frame: S.FRAMES }[tab].find((x) => x.id === id);
@@ -169,9 +178,9 @@ function sheet(html) {
   document.body.appendChild(m);
   return m;
 }
-const AVATARS = ["😎", "🦊", "🐯", "🦁", "🐼", "🦄", "🐲", "👑", "🔥", "🚀", "🎮", "🧠", "🥷", "🧙", "🤖", "👻", "📷"];
+const AVATARS = ["📷", "😎", "🦊", "🐯", "🦁", "🐼", "🦄", "🐲", "👑", "🔥", "🚀", "🎮", "🧠", "🥷", "🧙", "🤖", "👻"];
 function editProfile() {
-  let emoji = st.profile.emoji || "😎";
+  let emoji = st.profile.emoji || "📷";
   const m = sheet(`<h2>ویرایش پروفایل</h2><p>اسمت توی بازی آنلاین به حریف نشون داده میشه</p>
    <div class="avgrid">${AVATARS.map((a) => `<button data-a="${a}" class="${a === emoji ? "on" : ""}">${a === "📷" ? "عکس تلگرام" : a}</button>`).join("")}</div>
    <input class="inp" id="nm" maxlength="16" placeholder="اسم نمایشی" value="${esc(st.profile.name)}">
@@ -180,7 +189,7 @@ function editProfile() {
   m.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => { emoji = b.dataset.a; sfx.tap(); m.querySelectorAll("[data-a]").forEach((x) => x.classList.toggle("on", x === b)); }));
   m.querySelector("#x").onclick = () => m.remove();
   m.querySelector("#ok").onclick = () => {
-    st.profile = { name: m.querySelector("#nm").value.trim().slice(0, 16), emoji, bio: m.querySelector("#bio").value.trim().slice(0, 50) };
+    st.profile = { name: m.querySelector("#nm").value.trim().slice(0, 16), emoji: emoji === "📷" ? "" : emoji, bio: m.querySelector("#bio").value.trim().slice(0, 50) };
     S.save(st); m.remove(); sfx.coin(); render();
   };
 }
@@ -188,7 +197,7 @@ function editProfile() {
 function pickGame(id, startTab = "bot") {
   const G = GAMES[id];
   if (G.solo) { startGame(id, { level: st.level }); return; }
-  let level = st.level, mode = 2, side = "random", tab = startTab;
+  let level = st.level, mode = G.modes ? G.modes[0][0] : 2, side = "random", tab = startTab;
   const m = sheet("");
   const paint = () => {
     const opts = (G.modes ? `<div class="lv" id="md">${G.modes.map(([v, t, s]) => `<button data-m="${v}" class="${v === mode ? "on" : ""}">${t}<small>${s}</small></button>`).join("")}</div>` : "")
@@ -224,7 +233,7 @@ function searchOnline(id) {
    <div class="btns"><button class="btn ghost" id="x">انصراف</button><button class="btn violet" id="bot" style="display:none">با ربات بازی کن 🤖</button></div>`);
   const t0 = Date.now();
   const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); m.querySelector("#tm").textContent = `${fa(s)} ثانیه`; if (s >= 15) m.querySelector("#bot").style.display = ""; }, 1000);
-  const s = NET.search(id, { name: myName(), emoji: myEmoji() }, (k) => { const p = m.querySelector("#sst"); if (p) p.textContent = k === "search" ? "به سرور وصل شدیم؛ منتظر یک بازیکن دیگه‌ایم…" : "در حال اتصال به سرور…"; });
+  const s = NET.search(id, { name: myName(), emoji: myEmoji(), photo: st.profile.emoji ? "" : me.photo }, (k) => { const p = m.querySelector("#sst"); if (p) p.textContent = k === "search" ? "به سرور وصل شدیم؛ منتظر یک بازیکن دیگه‌ایم…" : "در حال اتصال به سرور…"; });
   const stop = () => { clearInterval(tick); m.remove(); };
   m.querySelector("#x").onclick = () => { s.cancel(); stop(); };
   m.querySelector("#bot").onclick = () => { s.cancel(); stop(); pickGame(id, "bot"); };
@@ -253,7 +262,7 @@ async function startGame(id, opts) {
   let mod;
   try { mod = await import(GAMES[id].mod); } catch (e) { toast("خطا در بارگذاری بازی"); return exitGame(); }
   const ctx = {
-    ...opts, net: opts.online ? opts.net : null, exit: requestExit, toast,
+    ...opts, meIcon: myIcon(), net: opts.online ? opts.net : null, exit: requestExit, toast,
     restart: () => startGame(id, opts),
     event: (ev) => { S.questEvent(st, ev); S.save(st); },
     finish: (outcome, extra = {}) => showResult(id, opts, outcome, extra),
@@ -291,11 +300,15 @@ function showResult(id, opts, outcome, extra) {
 
 // ---------------------------------------------------------------- boot
 (async function boot() {
+  const t0 = Date.now();
   tg.ready();
-  app.innerHTML = `<div class="screen" style="display:grid;place-items:center;font-size:48px">🎲</div>`;
   st = await S.load();
   S.ensureQuests(st);
   render.tab = "theme";
+  const left = 1900 - (Date.now() - t0);
+  if (left > 0 && !location.search.includes("nosplash")) await sleep(left);
   render();
+  const sp = document.getElementById("splash");
+  if (sp) { sp.classList.add("out"); setTimeout(() => sp.remove(), 800); }
   window.__app = { get st() { return st; }, go: (v) => { view = v; render(); }, start: startGame };
 })();

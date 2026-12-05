@@ -119,7 +119,7 @@ test("dots: closing a box scores it and keeps the turn; the bot grabs free boxes
   dots.boxEdges(1, 1).slice(0, 3).forEach((e) => dots.play(t, e, 1));
   assert.equal(dots.boxEdges(1, 1).includes(dots.botMove(t, 2, "hard")), true);
 });
-test("dots: random games between bots always finish with all 16 boxes owned", () => {
+test("dots: random games between bots always finish with all 25 boxes owned", () => {
   const rnd = mulberry32(11);
   for (const [l1, l2] of [["easy", "easy"], ["medium", "hard"], ["hard", "hard"]]) {
     const s = dots.newState();
@@ -129,7 +129,7 @@ test("dots: random games between bots always finish with all 16 boxes owned", ()
       if (dots.play(s, e, turn).length === 0) turn = 3 - turn;
     }
     assert.ok(dots.isOver(s));
-    assert.equal(dots.score(s).reduce((x, y) => x + y), 16);
+    assert.equal(dots.score(s).reduce((x, y) => x + y), 25);
   }
 });
 test("dots: hard beats easy most of the time", () => {

@@ -27,7 +27,7 @@ const fresh = () => ({
   coins: 200, xp: 0, wins: 0, losses: 0, draws: 0, streak: 0, best: 0, daily: "", dayStreak: 0,
   owned: { theme: ["night"], dice: ["ivory"], frame: ["plain"] }, eq: { theme: "night", dice: "ivory", frame: "plain" },
   games: {}, quest: { day: "", items: [] }, sound: true, level: "medium",
-  profile: { name: "", emoji: "😎", bio: "" }, online: { w: 0, l: 0, d: 0 }, hist: [], since: today(),
+  profile: { name: "", emoji: "", bio: "" }, online: { w: 0, l: 0, d: 0 }, hist: [], since: today(),
 });
 
 const lsGet = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
@@ -44,6 +44,7 @@ function pack(s) {
 function unpack(raw) {
   try {
     const o = JSON.parse(raw), d = fresh();
+    if (o.profile && o.profile.emoji === "😎" && !o.profile.name && !o.profile.bio) o.profile.emoji = ""; // old default: use the Telegram photo instead
     return { ...d, ...o, owned: { ...d.owned, ...o.owned }, eq: { ...d.eq, ...o.eq }, quest: { ...d.quest, ...o.quest }, profile: { ...d.profile, ...o.profile }, online: { ...d.online, ...o.online }, hist: Array.isArray(o.hist) ? o.hist : [] };
   } catch { return fresh(); }
 }

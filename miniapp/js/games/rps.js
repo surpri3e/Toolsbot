@@ -12,7 +12,7 @@ export function mount(host, ctx) {
   const hist = [];
   const sh = shell(host, "سنگ، کاغذ، قیچی");
   sh.back.onclick = () => ctx.exit(); sh.again.onclick = () => (online ? ctx.exit() : ctx.restart());
-  const bar = playersBar([{ color: "#4de1ff", name: "تو", icon: "😎" }, { color: "#ff5fa2", name: opp.name, icon: opp.icon }]);
+  const bar = playersBar([{ color: "#4de1ff", name: "تو", icon: (ctx.meIcon || "😎") }, { color: "#ff5fa2", name: opp.name, icon: opp.icon }]);
   bar.score(0, 0); bar.score(1, 0);
   sh.stage.before(bar.el);
   const arena = el(`<div class="rp-arena"><div class="rp-hand them" id="th">✊</div><div class="rp-vs" id="rs">دست ${fa(1)} از ۵ — اولین نفری که ۳ برد بگیره برنده‌ست</div><div class="rp-hand me" id="me">✊</div></div>`);

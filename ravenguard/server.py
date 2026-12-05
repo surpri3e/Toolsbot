@@ -81,7 +81,7 @@ class App:
                     t = str(body.get("ticket", ""))
                     if u.path == "/api/join":
                         ticket, err = a.join(str(body.get("game", "")), str(body.get("name", "")), str(body.get("emoji", "")),
-                                             str(body.get("initData", "")))
+                                             str(body.get("initData", "")), body.get("photo", ""))
                         return self._json({"ok": True, "ticket": ticket} if ticket else {"ok": False, "error": err}, 200 if ticket else 400)
                     if u.path == "/api/cancel":
                         return self._json({"ok": a.cancel(t)})

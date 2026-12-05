@@ -12,7 +12,7 @@ export function mount(host, ctx) {
   const done = new Set(), seen = new Set(), score = [0, 0];
   const sh = shell(host, "بازی حافظه");
   sh.back.onclick = () => ctx.exit(); sh.again.onclick = () => ctx.restart();
-  const bar = playersBar([{ color: "#4de1ff", name: "تو", icon: "😎" }, { color: "#ff5fa2", name: opp.name, icon: opp.icon }]);
+  const bar = playersBar([{ color: "#4de1ff", name: "تو", icon: (ctx.meIcon || "😎") }, { color: "#ff5fa2", name: opp.name, icon: opp.icon }]);
   bar.score(0, 0); bar.score(1, 0); bar.turn(0);
   sh.stage.before(bar.el);
   const hint = el(`<div class="hint">دو کارت رو باز کن؛ اگه یکی بودن مال توئه</div>`);

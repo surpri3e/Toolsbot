@@ -9,7 +9,7 @@ export function mount(host, ctx) {
   let alive = true, score = [0, 0], paused = true, raf = 0, last = 0, trail = [];
   const sh = shell(host, "هاکی هوایی");
   sh.back.onclick = () => ctx.exit(); sh.again.onclick = () => ctx.restart();
-  const bar = playersBar([{ color: "#4de1ff", name: "تو", icon: "😎" }, { color: "#ff5fa2", name: opp.name, icon: opp.icon }]);
+  const bar = playersBar([{ color: "#4de1ff", name: "تو", icon: (ctx.meIcon || "😎") }, { color: "#ff5fa2", name: opp.name, icon: opp.icon }]);
   bar.score(0, 0); bar.score(1, 0);
   sh.stage.before(bar.el);
   const cv = el(`<canvas class="ah-cv" width="${W * 2}" height="${H * 2}"></canvas>`);

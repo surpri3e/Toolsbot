@@ -23,7 +23,7 @@ export function mount(host, ctx) {
   sh.back.onclick = () => ctx.exit();
   sh.again.onclick = () => (online ? ctx.toast("در بازی آنلاین شروع دوباره ممکن نیست") : ctx.restart());
   const bar = playersBar([
-    { color: mySide === 1 ? "#f4efe0" : "#8a74d6", name: "تو", icon: "😎" },
+    { color: mySide === 1 ? "#f4efe0" : "#8a74d6", name: "تو", icon: (ctx.meIcon || "😎") },
     { color: mySide === 1 ? "#8a74d6" : "#f4efe0", name: opp.name, icon: opp.icon },
   ]);
   bar.sub(0, mySide === 1 ? "سفید" : "سیاه"); bar.sub(1, mySide === 1 ? "سیاه" : "سفید");

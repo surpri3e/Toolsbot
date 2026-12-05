@@ -16,7 +16,7 @@ export function mount(host, ctx) {
   const sh = shell(host, "دامه");
   sh.back.onclick = () => ctx.exit(); sh.again.onclick = () => ctx.restart();
   addResign(sh, () => { if (over) return; over = true; if (online) ctx.net.send({ t: "resign" }); ctx.finish("loss"); });
-  const bar = playersBar([{ color: P_COLOR[me], name: "تو", icon: "😎" }, { color: P_COLOR[3 - me], name: opp.name, icon: opp.icon }]);
+  const bar = playersBar([{ color: P_COLOR[me], name: "تو", icon: (ctx.meIcon || "😎") }, { color: P_COLOR[3 - me], name: opp.name, icon: opp.icon }]);
   sh.stage.before(bar.el);
   const hint = el(`<div class="hint"></div>`);
 

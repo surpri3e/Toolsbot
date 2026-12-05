@@ -64,6 +64,13 @@ class ArenaTests(unittest.TestCase):
         y, _ = self.a.join("ttt", "B", "", "")
         self.assertEqual(self.a.match(y)["status"], "waiting")
 
+    def test_photo_only_https_and_passed_to_opponent(self):
+        x, _ = self.a.join("ttt", "A", "", "", "https://t.me/i/userpic/320/x.jpg")
+        self.t[0] += 1
+        y, _ = self.a.join("ttt", "B", "", "", "javascript:alert(1)")
+        self.assertEqual(self.a.match(y)["opp"]["photo"], "https://t.me/i/userpic/320/x.jpg")
+        self.assertEqual(self.a.match(x)["opp"]["photo"], "")
+
     def test_cancel(self):
         x, _ = self.a.join("ttt", "A", "", "")
         self.a.cancel(x)

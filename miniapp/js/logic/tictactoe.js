@@ -45,3 +45,43 @@ export function botMove(board, me, level = "medium", rnd = Math.random) {
   }
   return bestMoves[Math.floor(rnd() * bestMoves.length)];
 }
+
+// ---- Generic NxN board, K in a row (used for the big 5x5 / 4-in-a-row mode) ----
+export const newBoardN = (n) => Array(n * n).fill(0);
+const DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]];
+export function winnerN(b, n, k) {
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const w = b[r * n + c]; if (!w) continue;
+    for (const [dr, dc] of DIRS) {
+      const line = [];
+      for (let i = 0; i < k; i++) { const rr = r + dr * i, cc = c + dc * i; if (rr < 0 || rr >= n || cc < 0 || cc >= n || b[rr * n + cc] !== w) break; line.push(rr * n + cc); }
+      if (line.length === k) return { who: w, line };
+    }
+  }
+  return null;
+}
+// Heuristic: win now > block now > best line potential (+ centre bias).
+function potential(b, n, k, i, who) {
+  const r0 = Math.floor(i / n), c0 = i % n; let sc = 0;
+  for (const [dr, dc] of DIRS) {
+    let run = 1, open = 0;
+    for (const sgn of [1, -1]) {
+      let rr = r0 + dr * sgn, cc = c0 + dc * sgn;
+      while (rr >= 0 && rr < n && cc >= 0 && cc < n && b[rr * n + cc] === who) { run++; rr += dr * sgn; cc += dc * sgn; }
+      if (rr >= 0 && rr < n && cc >= 0 && cc < n && b[rr * n + cc] === 0) open++;
+    }
+    if (run >= k) sc += 10000; else if (open) sc += Math.pow(10, run - 1) * (open === 2 ? 2 : 1);
+  }
+  return sc;
+}
+export function botMoveN(b, n, k, me, level = "medium", rnd = Math.random) {
+  const free = moves(b); if (!free.length) return -1;
+  if (rnd() < ({ easy: 0.5, medium: 0.15, hard: 0 }[level] ?? 0.15)) return free[Math.floor(rnd() * free.length)];
+  let best = -1, bs = -Infinity; const mid = (n - 1) / 2;
+  for (const i of free) {
+    const r = Math.floor(i / n), c = i % n;
+    const s = potential(b, n, k, i, me) * 1.1 + potential(b, n, k, i, 3 - me) + 3 - (Math.abs(r - mid) + Math.abs(c - mid)) * 0.4 + rnd() * 0.5;
+    if (s > bs) { bs = s; best = i; }
+  }
+  return best;
+}

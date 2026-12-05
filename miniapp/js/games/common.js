@@ -11,7 +11,8 @@ export const el = (html) => { const t = document.createElement("template"); t.in
 export function playersBar(list) {
   const bar = el(`<div class="players"></div>`);
   const chips = list.map((p) => {
-    const c = el(`<div class="pl" style="--pc:${p.color}"><i>${p.icon || ""}</i><div><b>${p.name}</b><small></small></div></div>`);
+    const ic = /^https:\/\/[^"'<>\s]+$/.test(p.icon || "") ? `<img src="${p.icon}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : p.icon || "";
+    const c = el(`<div class="pl" style="--pc:${p.color}"><i>${ic}</i><div><b>${p.name}</b><small></small></div></div>`);
     bar.appendChild(c);
     return c;
   });
@@ -32,4 +33,4 @@ export function shell(host, title, onBack) {
 }
 
 // Who the opponent is: a bot (from the chosen level) or a real player found online (ctx.opp).
-export const oppOf = (ctx) => (ctx.net ? { name: ctx.opp?.name || "حریف", icon: ctx.opp?.emoji || "🧑" } : { name: LEVELS[ctx.level].bot, icon: LEVELS[ctx.level].emoji });
+export const oppOf = (ctx) => (ctx.net ? { name: ctx.opp?.name || "حریف", icon: ctx.opp?.photo || ctx.opp?.emoji || "🧑" } : { name: LEVELS[ctx.level].bot, icon: LEVELS[ctx.level].emoji });

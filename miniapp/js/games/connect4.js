@@ -7,7 +7,7 @@ export function mount(host, ctx) {
   const sh = shell(host, "چهار در ردیف");
   sh.back.onclick = () => ctx.exit(); sh.again.onclick = () => (online ? ctx.exit() : ctx.restart());
   const col = (who) => (who === 1 ? "#ff3d5a" : "#ffc61a");
-  const bar = playersBar([1, 2].map((s) => ({ color: col(s), name: s === me ? "تو" : opp.name, icon: s === me ? "😎" : opp.icon })));
+  const bar = playersBar([1, 2].map((s) => ({ color: col(s), name: s === me ? "تو" : opp.name, icon: s === me ? (ctx.meIcon || "😎") : opp.icon })));
   sh.stage.before(bar.el);
   const hint = el(`<div class="hint"></div>`);
   const b = C.newBoard();

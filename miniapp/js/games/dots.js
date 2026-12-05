@@ -1,9 +1,10 @@
 import * as D from "../logic/dots.js";
+const D_N = D.N;
 import { sfx, sleep, confetti } from "../core/fx.js";
 import { el, oppOf, playersBar, shell } from "./common.js";
 
 const NS = "http://www.w3.org/2000/svg";
-const S = 20, O = 10;
+const O = 10, S = 80 / D_N;
 const COL = ["", "#4de1ff", "#ff5fa2"];
 const mk = (tag, a, p) => { const n = document.createElementNS(NS, tag); for (const k in a) n.setAttribute(k, a[k]); p?.appendChild(n); return n; };
 
@@ -11,7 +12,7 @@ export function mount(host, ctx) {
   const online = !!ctx.net, opp = oppOf(ctx), me = online ? ctx.net.seat : 1;
   const sh = shell(host, "نقطه‌جعبه");
   sh.back.onclick = () => ctx.exit(); sh.again.onclick = () => (online ? ctx.exit() : ctx.restart());
-  const bar = playersBar([1, 2].map((q) => ({ color: COL[q], name: q === me ? "تو" : opp.name, icon: q === me ? "😎" : opp.icon })));
+  const bar = playersBar([1, 2].map((q) => ({ color: COL[q], name: q === me ? "تو" : opp.name, icon: q === me ? (ctx.meIcon || "😎") : opp.icon })));
   sh.stage.before(bar.el);
   const hint = el(`<div class="hint"></div>`);
   const s = D.newState();
@@ -27,7 +28,7 @@ export function mount(host, ctx) {
     const vis = mk("line", { class: "vis", x1, y1, x2, y2, stroke: "rgba(255,255,255,.16)", "stroke-width": 2, "stroke-linecap": "round" }, g);
     lines[e] = { g, vis };
   }
-  for (let r = 0; r <= D.N; r++) for (let c = 0; c <= D.N; c++) mk("circle", { cx: O + c * S, cy: O + r * S, r: 2.3, fill: "#fff" }, dotLayer);
+  for (let r = 0; r <= D.N; r++) for (let c = 0; c <= D.N; c++) mk("circle", { cx: O + c * S, cy: O + r * S, r: 2, fill: "#fff" }, dotLayer);
   sh.stage.append(wrap, hint);
 
   // Drag from a dot toward a neighbour to draw the line (no taps, so a stray touch never draws anything).
@@ -78,7 +79,7 @@ export function mount(host, ctx) {
       const r = Math.floor(b / D.N), c = b % D.N;
       const g = mk("g", { class: "box", style: `transform-origin:${O + c * S + S / 2}px ${O + r * S + S / 2}px` }, boxLayer);
       mk("rect", { x: O + c * S + 2.5, y: O + r * S + 2.5, width: S - 5, height: S - 5, rx: 4, fill: COL[who], opacity: 0.35 }, g);
-      const t = mk("text", { x: O + c * S + S / 2, y: O + r * S + S / 2 + 3.5, "text-anchor": "middle", "font-size": 9, fill: "#fff", "font-weight": 800 }, g);
+      const t = mk("text", { x: O + c * S + S / 2, y: O + r * S + S / 2 + 3.5, "text-anchor": "middle", "font-size": 7.5, fill: "#fff", "font-weight": 800 }, g);
       t.textContent = who === me ? "ت" : "ر";
     });
     boxes.length ? sfx.home() : sfx.tap();
