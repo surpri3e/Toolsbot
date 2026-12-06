@@ -259,3 +259,5 @@ canvas.ballz{box-shadow:0 10px 40px rgba(60,30,160,.45);width:min(100vw,calc((10
 .tile.t12{background:linear-gradient(150deg,rgba(124,92,255,.55),rgba(255,95,162,.2))}
 .bz-ff[hidden]{display:none}
 .bpv{width:34px;height:34px;border-radius:50%;margin-inline-start:40px}
+canvas.shoot{width:min(100vw,calc((100dvh - 150px) * 360 / 640),460px)}
+.tile.t13{background:linear-gradient(150deg,rgba(255,122,69,.55),rgba(124,92,255,.2))}

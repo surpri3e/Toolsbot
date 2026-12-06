@@ -27,7 +27,7 @@ export function mount(host, ctx) {
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.aspectRatio = `${W}/${H}`;
   const g = cv.getContext("2d");
   const $ = (id) => info.querySelector(id);
-  const AIM_HINT = "هرجای صفحه رو لمس کن و بکش؛ رها کنی شلیک می‌شه";
+  const AIM_HINT = "۳۶۰ درجه؛ هرجای صفحه رو لمس کن و بکش، رها کنی شلیک می‌شه";
   const skin = ctx.ball || { c1: "#fff", c2: "#8fd6ff", trail: [160, 210, 255] };
   let aimA = -Math.PI / 2, recoil = 0;
 
@@ -54,7 +54,8 @@ export function mount(host, ctx) {
   const tone = () => { if (clock - lastSfx > 3) { lastSfx = clock; sfx.tap(); } };
 
   // any touch point gives a direction; points below the launcher fire at the shallowest angle on that side
-  const angleTo = (dx, dy) => (dy >= -2 ? (dx >= 0 ? -0.16 : -Math.PI + 0.16) : Math.max(-Math.PI + 0.16, Math.min(-0.16, Math.atan2(dy, dx))));
+  // full 360 aiming: any touch direction works; near-horizontal shots are nudged slightly upward so they always return
+  const angleTo = (dx, dy) => { let a = Math.atan2(dy, dx); if (Math.abs(Math.sin(a)) < 0.12) a = Math.cos(a) >= 0 ? -0.12 : -Math.PI + 0.12; return a; };
   function fire() {
     if (!aim || phase !== "aim") return;
     const dx = aim.x - launcherX, dy = aim.y - (FLOOR - R);
@@ -87,7 +88,7 @@ export function mount(host, ctx) {
     clock++;
     if (phase === "fire") {
       tFire++;
-      if (toFire > 0 && --fireTimer <= 0) { balls.push({ x: launcherX, y: FLOOR - R, vx: vel.vx, vy: vel.vy, tr: [] }); toFire--; fireTimer = 4; muzzle = 1; recoil = 1; burst(launcherX + Math.cos(aimA) * 18, FLOOR - R + Math.sin(aimA) * 18, skin.trail, 4, 2.6); }
+      if (toFire > 0 && --fireTimer <= 0) { balls.push({ x: launcherX, y: FLOOR - R, vx: vel.vx, vy: vel.vy, tr: [], fresh: true }); toFire--; fireTimer = 4; muzzle = 1; recoil = 1; burst(launcherX + Math.cos(aimA) * 18, FLOOR - R + Math.sin(aimA) * 18, skin.trail, 4, 2.6); }
       if (tFire === 480) ff.hidden = false;
     }
     for (const b of balls) {
@@ -98,7 +99,8 @@ export function mount(host, ctx) {
         if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx); } else if (b.x > W - R) { b.x = W - R; b.vx = -Math.abs(b.vx); }
         if (b.y < R) { b.y = R; b.vy = Math.abs(b.vy); }
         if (Math.abs(b.vy) < 1) b.vy = b.vy < 0 ? -1 : 1;
-        if (b.y >= FLOOR - R && b.vy > 0) { b.done = true; b.y = FLOOR - R; if (landedX === null) landedX = Math.max(R, Math.min(W - R, b.x)); burst(b.x, FLOOR - 2, [255, 255, 255], 3, 1.4); break; }
+        if (b.y >= FLOOR - R && b.vy > 0 && b.fresh) { b.vy = -b.vy; b.fresh = false; b.y = FLOOR - R - 1; burst(b.x, FLOOR - 2, skin.trail, 3, 2); }
+        else if (b.y >= FLOOR - R && b.vy > 0) { b.done = true; b.y = FLOOR - R; if (landedX === null) landedX = Math.max(R, Math.min(W - R, b.x)); burst(b.x, FLOOR - 2, [255, 255, 255], 3, 1.4); break; }
         for (let i = bricks.length - 1; i >= 0; i--) {
           const k = bricks[i], x0 = k.c * CELL + 2, y0 = k.r * CELL + 2, x1 = x0 + CELL - 4, y1 = y0 + CELL - 4;
           const cx = Math.max(x0, Math.min(b.x, x1)), cy = Math.max(y0, Math.min(b.y, y1));
@@ -133,14 +135,15 @@ export function mount(host, ctx) {
     for (const s of stars) { s.y += s.v; if (s.y > H) { s.y = 0; s.x = rnd() * W; } }
   }
 
-  // Straight aim line up to the first brick (or the wall); no bounce preview.
+  // Straight aim line up to the first brick or wall; a downward aim bounces once off the floor.
   function trace(a) {
-    let x = launcherX, y = FLOOR - R; const vx = Math.cos(a) * 4, vy = Math.sin(a) * 4, pts = [];
-    for (let i = 0; i < 400; i++) {
+    let x = launcherX + Math.cos(a) * 18, y = FLOOR - R + Math.sin(a) * 18, vx = Math.cos(a) * 4, vy = Math.sin(a) * 4, bounced = vy <= 0; const pts = [];
+    for (let i = 0; i < 420; i++) {
       x += vx; y += vy;
+      if (y >= FLOOR - R && !bounced) { vy = -vy; y = FLOOR - R; bounced = true; }
       if (x < R || x > W - R || y < R) return { pts, end: { x: Math.max(R, Math.min(W - R, x)), y: Math.max(R, y) }, hit: false };
       if (bricks.some((k) => x > k.c * CELL + 2 - R && x < k.c * CELL + CELL - 2 + R && y > k.r * CELL + 2 - R && y < k.r * CELL + CELL - 2 + R)) return { pts, end: { x, y }, hit: true };
-      if (i % 4 === 0) pts.push({ x, y });
+      if (i % 4 === 0 && i > 3) pts.push({ x, y });
     }
     return { pts, end: null, hit: false };
   }
@@ -195,7 +198,7 @@ export function mount(host, ctx) {
     }
     // aim guide: clean dotted beam
     if (aim && phase === "aim") {
-      const a = angleTo(aim.x - launcherX, aim.y - (FLOOR - R)); aimA += (a - aimA) * 0.5;
+      const a = angleTo(aim.x - launcherX, aim.y - (FLOOR - R)); aimA = a;
       const t = trace(a);
       t.pts.forEach((q, i) => {
         if (i < 3) return;
