@@ -699,8 +699,16 @@ class Guard:
                         markup={"inline_keyboard": [[panel.btn("📖 راهنما", "h:main", "primary")]]})
 
     # ---------------------------------------------------------------- private chat
+    hub = None
+
     def on_private(self, m):
         text = (m.get("text") or "").strip()
+        if self.hub and m.get("from") and not m["from"].get("is_bot"):
+            try:
+                ref = self.hub.parse_ref(text.split(" ", 1)[1]) if text.startswith("/start ") else None
+                self.hub.touch(m["from"], "bot", ref)
+            except Exception as exc:
+                log.warning("hub touch failed: %s", exc)
         if self.games_url and (text.startswith("/play") or rules.normalize(text) in ("بازی", "بازی ها", "بازی‌ها", "بازی خانه")):
             return self._try("sendMessage", chat_id=m["chat"]["id"], text="🎮 بازی‌خانه ریون؛ منچ، چهار در ردیف، دوز و نقطه‌جعبه با ربات",
                              reply_markup={"inline_keyboard": [[panel.btn("🎲 شروع بازی", web_app=self.games_url, style="success")]]})

@@ -4,30 +4,45 @@ import { tg } from "./tg.js";
 const KEY = "rg_save_v1";
 export const THEMES = [
   { id: "night", name: "شب سلطنتی", price: 0, a: "#7c5cff", b: "#2b1b6b", board: "#1a1245" },
-  { id: "ocean", name: "اقیانوس", price: 300, a: "#22d3ee", b: "#0a3d62", board: "#0b2a4a" },
-  { id: "sunset", name: "غروب آتشین", price: 500, a: "#ff7a45", b: "#5b1a3a", board: "#3a1233" },
-  { id: "forest", name: "جنگل جادویی", price: 800, a: "#34d399", b: "#0b3b2c", board: "#0d2e25" },
+  { id: "ocean", name: "اقیانوس", price: 600, tier: 1, a: "#22d3ee", b: "#0a3d62", board: "#0b2a4a" },
+  { id: "sunset", name: "غروب آتشین", price: 1200, tier: 2, a: "#ff7a45", b: "#5b1a3a", board: "#3a1233" },
+  { id: "forest", name: "جنگل جادویی", price: 2400, tier: 3, a: "#34d399", b: "#0b3b2c", board: "#0d2e25" },
 ];
 export const DICE = [
   { id: "ivory", name: "عاج", price: 0, face: "#fdf6e3", pip: "#2a2250" },
-  { id: "ruby", name: "یاقوت", price: 250, face: "#ff5d73", pip: "#fff" },
-  { id: "gold", name: "طلایی", price: 600, face: "#ffd36b", pip: "#4a2f00" },
-  { id: "onyx", name: "عقیق سیاه", price: 450, face: "#2a2a3d", pip: "#7cf7ff" },
+  { id: "ruby", name: "یاقوت", price: 500, tier: 1, face: "#ff5d73", pip: "#fff" },
+  { id: "gold", name: "طلایی", price: 2200, tier: 3, face: "#ffd36b", pip: "#4a2f00" },
+  { id: "onyx", name: "عقیق سیاه", price: 1100, tier: 2, face: "#2a2a3d", pip: "#7cf7ff" },
 ];
 export const FRAMES = [
   { id: "plain", name: "ساده", price: 0, css: "linear-gradient(135deg,#8b8fb8,#4b4f78)" },
-  { id: "gold", name: "قاب طلا", price: 200, css: "linear-gradient(135deg,#fff3b0,#ffb800,#a86a00)" },
-  { id: "neon", name: "نئون", price: 400, css: "linear-gradient(135deg,#00f5ff,#7c5cff,#ff3dcb)" },
-  { id: "flame", name: "شعله", price: 700, css: "linear-gradient(135deg,#fff200,#ff7a00,#e0002a)" },
+  { id: "gold", name: "قاب طلا", price: 400, tier: 1, css: "linear-gradient(135deg,#fff3b0,#ffb800,#a86a00)" },
+  { id: "neon", name: "نئون", price: 1000, tier: 2, css: "linear-gradient(135deg,#00f5ff,#7c5cff,#ff3dcb)" },
+  { id: "flame", name: "شعله", price: 2000, tier: 3, css: "linear-gradient(135deg,#fff200,#ff7a00,#e0002a)" },
 ];
 export const BALLS = [
   { id: "pearl", name: "مروارید", price: 0, c1: "#ffffff", c2: "#8fd6ff", trail: [160, 210, 255] },
-  { id: "fire", name: "آتشین", price: 250, c1: "#fff3b0", c2: "#ff6a00", trail: [255, 120, 30] },
-  { id: "ice", name: "یخ", price: 300, c1: "#eafcff", c2: "#22d3ee", trail: [80, 220, 255] },
-  { id: "toxic", name: "سمی", price: 400, c1: "#efffd0", c2: "#84ff2a", trail: [140, 255, 60] },
-  { id: "gold", name: "طلایی", price: 600, c1: "#fff8c9", c2: "#ffb800", trail: [255, 200, 60] },
-  { id: "rainbow", name: "رنگین‌کمان", price: 900, c1: "#ffffff", c2: "#ff5fa2", trail: [255, 95, 162], rainbow: true },
+  { id: "fire", name: "آتشین", price: 500, tier: 1, c1: "#fff3b0", c2: "#ff6a00", trail: [255, 120, 30] },
+  { id: "ice", name: "یخ", price: 600, tier: 1, c1: "#eafcff", c2: "#22d3ee", trail: [80, 220, 255] },
+  { id: "toxic", name: "سمی", price: 1200, tier: 2, c1: "#efffd0", c2: "#84ff2a", trail: [140, 255, 60] },
+  { id: "gold", name: "طلایی", price: 1500, tier: 2, c1: "#fff8c9", c2: "#ffb800", trail: [255, 200, 60] },
+  { id: "rainbow", name: "رنگین‌کمان", price: 2800, tier: 3, c1: "#ffffff", c2: "#ff5fa2", trail: [255, 95, 162], rainbow: true },
 ];
+// Slow progression: premium items need playing time, activity and invited friends on top of coins.
+export const TIERS = { 1: { lvl: 1, days: 0, plays: 0 }, 2: { lvl: 4, days: 7, plays: 15 }, 3: { lvl: 8, days: 30, plays: 60 } };
+export let REWARD = 0.5;
+export const setRewardMult = (m) => { if (m > 0) REWARD = m; };
+export const daysSince = (s) => Math.max(0, Math.floor((Date.now() - Date.parse(s.since || today())) / 864e5));
+// What is still missing before `it` can be bought: array of human-readable reasons (empty = unlocked).
+export function missing(s, it, refs = 0, gates = {}) {
+  const t = it.tier || 1, need = TIERS[t], out = [];
+  if (LEVEL_OF(s.xp) < need.lvl) out.push(`سطح ${need.lvl}`);
+  if (daysSince(s) < need.days) out.push(`${need.days} روز بازی (${daysSince(s)} روز گذشته)`);
+  if (s.wins + s.losses + s.draws < need.plays) out.push(`${need.plays} بازی`);
+  const r = t === 2 ? gates.tier2 || 0 : t === 3 ? gates.tier3 || 0 : 0;
+  if (refs < r) out.push(`دعوت ${r} دوست (${refs} تا دعوت کردی)`);
+  return out;
+}
 export const LEVEL_OF = (xp) => Math.floor(Math.sqrt(xp / 40)) + 1;
 export const XP_FOR = (lvl) => 40 * (lvl - 1) * (lvl - 1);
 
@@ -114,6 +129,7 @@ export function recordResult(s, game, outcome, { level = "medium", reward = 0, o
     questEvent(s, "win");
   } else if (outcome === "loss") { s.losses++; s.streak = 0; coins = 8; xp = 10; }
   else { coins = 15; xp = 15; }
+  coins = outcome === "win" ? Math.max(5, Math.round(coins * REWARD)) : Math.round(coins * REWARD);
   s.coins += coins; s.xp += xp;
   s.hist.unshift({ g: game, o: outcome[0], on: online ? 1 : 0, p: String(opp).slice(0, 14), d: today().slice(5) });
   s.hist.length = Math.min(s.hist.length, 10);

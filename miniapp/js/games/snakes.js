@@ -72,18 +72,40 @@ export function mount(host, ctx) {
   const cube = el(`<div class="sn-cube"></div>`);
   for (let v = 1; v <= 6; v++) { const f = el(`<div class="sn-face sf${v}"></div>`); for (let k = 1; k <= 9; k++) f.appendChild(el(`<s class="${PIPS[v].includes(k) ? "p" : ""}"></s>`)); cube.appendChild(f); }
   const scene = el(`<div class="sn-scene"></div>`); scene.appendChild(cube);
-  const rollBtn = el(`<button class="btn rollbtn">🎲 تاس بنداز</button>`);
+  const rollBtn = el(`<div class="swipehint">👆 تاس رو بکش و رها کن</div>`);
   const dicebar = el(`<div class="dicebar"></div>`); dicebar.append(scene, rollBtn);
   let rx = -25, ry = 30;
   cube.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
-  async function showDice(v) {
-    sfx.roll(); const [x, y] = ROT[v];
-    rx = Math.ceil(rx / 360) * 360 + 720 + x; ry = Math.ceil(ry / 360) * 360 + 720 + y;
+  // Swipe-to-roll: the cube follows your finger; on release the throw speed decides how many turns it spins and how long it takes.
+  async function showDice(v, sw) {
+    const speed = Math.max(0.25, Math.min(3, sw?.speed ?? 0.6)), dur = Math.max(0.75, 2.1 - speed * 0.55), turns = 1 + Math.round(speed * 1.1);
+    const horiz = !sw || Math.abs(sw.dx) >= Math.abs(sw.dy), dir = horiz ? Math.sign(sw?.dx || 1) : Math.sign(-(sw?.dy || 1)), [x, y] = ROT[v];
+    sfx.roll();
+    const bx = Math.round(rx / 360) * 360, by = Math.round(ry / 360) * 360;
+    rx = bx + x + (horiz ? 360 : dir * 360 * turns); ry = by + y + (horiz ? dir * 360 * turns : 360);
+    cube.style.transition = `transform ${dur}s cubic-bezier(.12,.75,.2,1)`;
     cube.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
-    await sleep(900); sfx.land();
+    scene.animate([{ transform: "translateY(0) scale(1)" }, { transform: `translateY(-${14 + speed * 10}px) scale(${1.1 + speed * 0.08})`, offset: 0.35 }, { transform: "translateY(0) scale(1)" }], { duration: dur * 700, easing: "ease-out" });
+    await sleep(dur * 1000); sfx.land();
+    cube.style.transition = "";
   }
-  rollBtn.onclick = () => { if (resolveRoll) { const r = resolveRoll; resolveRoll = null; r(); } };
-  scene.onclick = rollBtn.onclick;
+  let drag = null, swipe = null;
+  const dragDown = (e) => { if (!resolveRoll || e.target.closest("button")) return; drag = { x: e.clientX, y: e.clientY, t: performance.now(), pts: [{ x: e.clientX, y: e.clientY, t: performance.now() }], moved: 0 }; cube.style.transition = "none"; try { sh.stage.setPointerCapture(e.pointerId); } catch {} };
+  const dragMove = (e) => {
+    if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.hypot(dx, dy);
+    ry += dx * 0.9; rx -= dy * 0.9; cube.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+    const now = performance.now(); drag.pts.push({ x: e.clientX, y: e.clientY, t: now }); drag.pts = drag.pts.filter((p) => now - p.t < 120);
+  };
+  const dragUp = () => {
+    if (!drag) return; const d = drag; drag = null;
+    if (!resolveRoll) return;
+    const a = d.pts[0], b = d.pts[d.pts.length - 1], dt = Math.max(16, b.t - a.t), dx = b.x - a.x, dy = b.y - a.y, speed = Math.hypot(dx, dy) / dt; // px per ms
+    if (d.moved < 10 && performance.now() - d.t > 500) { cube.style.transition = ""; return; }
+    swipe = d.moved < 10 ? { speed: 0.5, dx: 1, dy: 0 } : { speed: speed * 1.1, dx, dy };
+    const r = resolveRoll; resolveRoll = null; r();
+  };
+  sh.stage.addEventListener("pointerdown", dragDown); sh.stage.addEventListener("pointermove", dragMove); sh.stage.addEventListener("pointerup", dragUp); sh.stage.addEventListener("pointercancel", dragUp);
+  sh.stage.style.touchAction = "none";
   sh.stage.append(wrap, hint, dicebar);
   layout();
   const say = (t) => { hint.textContent = t; };
@@ -102,7 +124,7 @@ export function mount(host, ctx) {
       bar.turn(i);
       let roll;
       if (mineTurn) {
-        say("نوبت توئه! تاس رو بنداز"); rollBtn.disabled = false; rollBtn.classList.add("pulse");
+        say("نوبت توئه! تاس رو بکش و رها کن؛ هرچی تندتر، چرخشش بیشتر 🎲"); rollBtn.disabled = false; rollBtn.classList.add("pulse");
         await new Promise((r) => { resolveRoll = r; });
         rollBtn.disabled = true; rollBtn.classList.remove("pulse");
         if (!alive) return;
@@ -114,7 +136,8 @@ export function mount(host, ctx) {
         if (online) { const msg = await ctx.net.next(); if (!msg || !alive) return; if (msg.t === "resign") { return ctx.finish("win"); } roll = msg.v; }
         else { await sleep(650); roll = K.rollDie(); }
       }
-      await showDice(roll);
+      const sw = mineTurn ? swipe : null; swipe = null;
+      await showDice(roll, sw);
       if (!alive) return;
       const res = K.applyRoll(g, i, roll);
       if (res.jump) g.pos[i] = res.from + roll; // animate to the landing square first, then the jump

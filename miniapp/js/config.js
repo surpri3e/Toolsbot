@@ -6,7 +6,7 @@ export const API = (q || "https://toolsbot-telegram-4l2b.onrender.com").replace(
 // BotFather (/newapp), put it in APP so invites open the app directly; otherwise they open the bot, whose /start has the play button.
 export const BOT = "RavenGuardBOT";
 export const APP = "";
-export const inviteLink = () => (APP ? `https://t.me/${BOT}/${APP}` : `https://t.me/${BOT}?start=play`);
+export const inviteLink = (uid) => (APP ? `https://t.me/${BOT}/${APP}${uid ? `?startapp=ref_${uid}` : ""}` : `https://t.me/${BOT}?start=${uid ? `ref_${uid}` : "play"}`);
 
 // Telegram numeric ids of admins: everything in the store is free and unlocked for them. Send /id to the bot to see yours.
-export const ADMINS = [];
+export const ADMINS = [816822644];

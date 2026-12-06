@@ -72,8 +72,17 @@ export function mount(host, ctx) {
     bricks.forEach((b) => b.r++); picks.forEach((p) => p.r++);
     picks = picks.filter((p) => p.r < ROWS);
     if (bricks.some((b) => b.r >= ROWS)) return gameOver();
+    if (round === 10 && ctx.stageLocked) return stageStop();
     round++; spawnRow(); setInfo(); banner = 1;
     phase = "aim"; hint.textContent = AIM_HINT;
+  }
+
+  function stageStop() {
+    over = true; phase = "over"; sfx.win(); confetti();
+    if (round > best) { best = round; try { localStorage.setItem(BEST, String(best)); } catch {} $("#bz-best").textContent = fa(best); }
+    hint.textContent = "🔒 مرحله‌ی بعد قفله؛ یه دوست رو دعوت کن (از فروشگاه یا پروفایل) تا ادامه بدی";
+    ctx.toast?.("🔒 برای مرحله‌ی ۱۱ باید یه دوست دعوت کنی");
+    setTimeout(() => alive && ctx.finish("win", { reward: 50 }), 2200);
   }
 
   function gameOver() {

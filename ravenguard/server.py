@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import __version__
 from .arena import Arena
 from .guard import Guard
+from .hub import Hub
 from .store import GitHubBackend, Store
 from .tg import TG
 from .util import Scheduler, WorkerPool
@@ -34,6 +35,11 @@ class App:
         self.started = time.time()
         self.received = 0
         self.arena = Arena(token)
+        admins = [a for a in os.getenv("ADMIN_IDS", "816822644").replace(" ", "").split(",") if a.isdigit()]
+        self.hub = Hub(token, getattr(guard, "tg", None), admins)
+        self.arena.banned = self.hub.is_banned
+        if guard:
+            guard.hub = self.hub
 
     def make_handler(self):
         app = self
@@ -75,6 +81,8 @@ class App:
                     return self._json(a.match(q.get("ticket", ""), num("wait")))
                 if method == "GET" and u.path == "/api/poll":
                     return self._json(a.poll(q.get("ticket", ""), max(0, num("after")), num("wait")))
+                if method == "GET" and u.path == "/api/config":
+                    return self._json({"ok": True, "config": app.hub.public_config()})
                 if method == "GET" and u.path == "/api/stats":
                     return self._json(a.stats())
                 if method == "POST":
@@ -83,6 +91,14 @@ class App:
                         ticket, err = a.join(str(body.get("game", "")), str(body.get("name", "")), str(body.get("emoji", "")),
                                              str(body.get("initData", "")), body.get("photo", ""))
                         return self._json({"ok": True, "ticket": ticket} if ticket else {"ok": False, "error": err}, 200 if ticket else 400)
+                    if u.path == "/api/hello":
+                        return self._json(app.hub.hello(str(body.get("initData", "")), str(body.get("start", ""))[:40]))
+                    if u.path == "/api/ack":
+                        return self._json(app.hub.ack(str(body.get("initData", "")), body.get("ids")))
+                    if u.path == "/api/stat":
+                        return self._json(app.hub.stat(str(body.get("initData", "")), str(body.get("game", "")), str(body.get("outcome", ""))))
+                    if u.path == "/api/admin":
+                        return self._json(app.hub.admin(str(body.get("initData", "")), body, a))
                     if u.path == "/api/cancel":
                         return self._json({"ok": a.cancel(t)})
                     if u.path == "/api/send":
@@ -182,6 +198,7 @@ def main():
         sched.every(30, guard.schedule_tick)
         sched.every(300, guard.sweep)
         sched.every(30, app.arena.sweep)
+        sched.every(60, app.hub.flush)
         sched.every(int(os.getenv("SAVE_EVERY", "60")), store.flush)
 
     threading.Thread(target=boot, name="boot", daemon=True).start()
@@ -192,6 +209,7 @@ def main():
         server.serve_forever()
     finally:
         store.flush(force=True)
+        app.hub.flush(force=True)
 
 
 if __name__ == "__main__":

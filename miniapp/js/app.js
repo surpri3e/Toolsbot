@@ -1,5 +1,6 @@
 import { tg } from "./core/tg.js";
 import { ADMINS } from "./config.js";
+import * as HUB from "./core/hub.js";
 import { sfx, setSound, fa, sleep, confetti } from "./core/fx.js";
 import * as S from "./core/store.js";
 import * as NET from "./core/net.js";
@@ -78,8 +79,8 @@ function topbar() {
   <div class="coins glass"><span class="coin"></span><span id="coinN">${fa(st.coins)}</span></div></div>`;
 }
 function nav() {
-  const b = (id, t) => `<button data-v="${id}" class="${view === id ? "on" : ""}">${ICON[{ hub: "home", store: "shop", profile: "user" }[id]]}<span>${t}</span></button>`;
-  return `<nav class="nav glass">${b("hub", "بازی‌ها")}${b("store", "فروشگاه")}${b("profile", "پروفایل")}</nav>`;
+  const b = (id, t) => `<button data-v="${id}" class="${view === id ? "on" : ""}">${id === "admin" ? `<span style="font-size:22px;line-height:1">👑</span>` : ICON[{ hub: "home", store: "shop", profile: "user" }[id]]}<span>${t}</span></button>`;
+  return `<nav class="nav glass">${b("hub", "بازی‌ها")}${b("store", "فروشگاه")}${b("profile", "پروفایل")}${isAdmin() ? b("admin", "مدیریت") : ""}</nav>`;
 }
 
 // ---------------------------------------------------------------- views
@@ -92,10 +93,10 @@ function hubView() {
   }).join("");
   const quests = st.quest.items.map((it) => {
     const q = S.QUESTS.find((x) => x.id === it.id);
-    return `<div class="quest glass ${it.done ? "done" : ""}"><div class="q">${q.text}<div class="bar"><i style="width:${(it.n / q.goal) * 100}%"></i></div></div>${it.n >= q.goal && !it.done ? `<button class="btn" style="padding:7px 14px;font-size:13px" data-claim="${it.id}">بگیر</button>` : `<div class="rw"><span class="coin"></span>${fa(q.reward)}</div>`}</div>`;
+    return `<div class="quest glass ${it.done ? "done" : ""}"><div class="q">${q.text}<div class="bar"><i style="width:${(it.n / q.goal) * 100}%"></i></div></div>${it.n >= q.goal && !it.done ? `<button class="btn" style="padding:7px 14px;font-size:13px" data-claim="${it.id}">بگیر</button>` : `<div class="rw"><span class="coin"></span>${fa(rewardOf(q.reward))}</div>`}</div>`;
   }).join("");
   return `${topbar()}<div class="screen">
-   <div class="hero glass" style="--i:0"><div class="gift">🎁</div><div style="flex:1"><h3>هدیه روزانه</h3><p>${can ? "هر روز سر بزن، جایزه‌ات بزرگ‌تر میشه" : "امروز گرفتی؛ فردا دوباره بیا"}</p></div><button class="btn" id="daily" ${can ? "" : "disabled"}>${can ? "بگیر" : "✓"}</button></div>
+   ${cfg().announce ? `<div class="glass" style="padding:12px 14px;margin-bottom:10px;border:1px solid rgba(255,211,107,.5)">📢 ${esc(cfg().announce)}</div>` : ""}<div class="hero glass" style="--i:0"><div class="gift">🎁</div><div style="flex:1"><h3>هدیه روزانه</h3><p>${can ? "هر روز سر بزن، جایزه‌ات بزرگ‌تر میشه" : "امروز گرفتی؛ فردا دوباره بیا"}</p></div><button class="btn" id="daily" ${can ? "" : "disabled"}>${can ? "بگیر" : "✓"}</button></div>
    <button class="onl glass" id="online" style="--i:1"><span class="radar"><i></i><i></i><b>🌐</b></span><span style="flex:1;text-align:right"><b>بازی آنلاین با آدم‌ها</b><small>حریف واقعی پیدا کن؛ ۳۰٪ جایزه بیشتر</small></span><span class="go">◀</span></button>
    <div class="sec"><h3>🎮 بازی کن</h3><small>با ربات یا آنلاین</small></div><div class="tiles">${tiles}</div>
    <div class="sec"><h3>🎯 ماموریت‌های امروز</h3></div>${quests}</div>${nav()}`;
@@ -108,11 +109,12 @@ function storeView(tab = "theme") {
     : `<div class="pv" style="background:rgba(255,255,255,.06)"><div class="ava" style="--frame:${it.css};width:64px;height:64px"><span style="font-size:30px">${st.profile.emoji && st.profile.emoji !== "📷" ? st.profile.emoji : esc([...myName()][0] || "؟")}</span></div></div>`;
   const items = cat.map((it) => {
     const own = isAdmin() || st.owned[tab].includes(it.id), eq = st.eq[tab] === it.id;
-    const act = eq ? `<button class="btn ghost" disabled style="box-shadow:none">انتخاب‌شده ✓</button>` : own ? `<button class="btn violet" data-eq="${it.id}" style="box-shadow:0 3px 0 #3d24a8">استفاده</button>` : `<button class="btn" data-buy="${it.id}"><span class="coin" style="width:16px;height:16px"></span>${fa(it.price)}</button>`;
+    const miss = isAdmin() || own ? [] : S.missing(st, it, refs(), cfg().gates);
+    const act = miss.length ? `<button class="btn ghost" data-buy="${it.id}" style="box-shadow:none;font-size:12px;line-height:1.5">🔒 ${miss[0]}${miss.length > 1 ? " و…" : ""}</button>` : eq ? `<button class="btn ghost" disabled style="box-shadow:none">انتخاب‌شده ✓</button>` : own ? `<button class="btn violet" data-eq="${it.id}" style="box-shadow:0 3px 0 #3d24a8">استفاده</button>` : `<button class="btn" data-buy="${it.id}"><span class="coin" style="width:16px;height:16px"></span>${fa(it.price)}</button>`;
     return `<div class="item glass ${eq ? "eq" : ""}">${pv(it)}<h5>${it.name}</h5>${act}</div>`;
   }).join("");
   const tb = (id, t) => `<button data-tab="${id}" class="${tab === id ? "on" : ""}">${t}</button>`;
-  return `${topbar()}<div class="screen"><div class="sec"><h3>🛍️ فروشگاه</h3></div><div class="tabs">${tb("theme", "تم")}${tb("dice", "تاس")}${tb("frame", "قاب")}${tb("ball", "توپ‌باز ⚪")}</div>${isAdmin() ? `<div class="chip" style="margin:0 0 10px">👑 حالت ادمین: همه‌چیز رایگان و باز است</div>` : ""}<div class="grid2">${items}</div></div>${nav()}`;
+  return `${topbar()}<div class="screen"><div class="sec"><h3>🛍️ فروشگاه</h3></div><div class="tabs">${tb("theme", "تم")}${tb("dice", "تاس")}${tb("frame", "قاب")}${tb("ball", "توپ‌باز ⚪")}</div><div class="glass" style="padding:12px 14px;margin:0 0 12px;display:flex;align-items:center;gap:10px"><span style="font-size:24px">🎁</span><span style="flex:1;font-size:13px">آیتم‌های ویژه با بازی کردنِ طولانی و دعوت دوستان باز می‌شن. دعوت‌های تو: <b>${fa(refs())}</b></span><button class="btn violet" id="share2" style="padding:8px 14px;font-size:12px">دعوت</button></div>${isAdmin() ? `<div class="chip" style="margin:0 0 10px">👑 حالت ادمین: همه‌چیز رایگان و باز است</div>` : ""}<div class="grid2">${items}</div></div>${nav()}`;
 }
 const OUT = { w: ["#34d399", "برد"], l: ["#ff5d73", "باخت"], d: ["#ffd36b", "مساوی"] };
 function profileView() {
@@ -138,8 +140,9 @@ function profileView() {
 function render() {
   killGame(); tg.onBack(null);
   applyLook();
-  app.innerHTML = view === "hub" ? hubView() : view === "store" ? storeView(render.tab) : profileView();
+  app.innerHTML = view === "hub" ? hubView() : view === "store" ? storeView(render.tab) : view === "admin" ? adminShell() : profileView();
   wire();
+  if (view === "admin") loadAdmin();
 }
 function wire() {
   app.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => { sfx.tap(); view = b.dataset.v; render(); }));
@@ -157,24 +160,39 @@ function wire() {
   const on = app.querySelector("#online"); if (on) on.onclick = () => { sfx.tap(); pickOnline(); };
   const ed = app.querySelector("#edit"); if (ed) ed.onclick = () => { sfx.tap(); editProfile(); };
   const sn = app.querySelector("#snd"); if (sn) sn.onclick = () => { st.sound = !st.sound; S.save(st); render(); sfx.tap(); };
+  const sh2 = app.querySelector("#share2"); if (sh2) sh2.onclick = () => tg.share("بیا توی بازی‌خانه ریون باهم بازی کنیم! 🎲♞🎯");
   const sh = app.querySelector("#share"); if (sh) sh.onclick = () => tg.share("بیا توی بازی‌خانه ریون باهم بازی کنیم! 🎲♞");
 }
-const isAdmin = () => ADMINS.includes(tg.user().id);
+const isAdmin = () => ADMINS.includes(tg.user().id) || HUB.state.admin;
+const cfg = () => HUB.state.config, refs = () => HUB.state.refs, gate = (k) => cfg().gates[k] || 0;
+const rewardOf = (n) => Math.max(1, Math.round(n * S.REWARD));
+function inviteSheet(title, need) {
+  const have = refs(), left = Math.max(0, need - have);
+  const m = sheet(`<div class="emoji">🔒</div><h2>${title}</h2><p>برای باز شدنش باید <b>${fa(need)}</b> دوست رو به بازی‌خانه دعوت کنی. تا الان <b>${fa(have)}</b> نفر دعوت کردی${left ? ` و ${fa(left)} نفر دیگه مونده` : ""}.</p>
+   <p style="font-size:12px;color:var(--mute)">دوستت باید با لینک تو ربات رو استارت کنه یا مینی‌اپ رو باز کنه.</p>
+   <div class="btns"><button class="btn ghost" id="x">بعدا</button><button class="btn" id="inv">دعوت دوستان 🎁</button></div>`);
+  m.querySelector("#x").onclick = () => m.remove();
+  m.querySelector("#inv").onclick = () => { tg.share("بیا توی بازی‌خانه ریون باهم بازی کنیم! 🎲♞🎯"); };
+  m.onclick = (e) => { if (e.target === m) m.remove(); };
+}
+const onlineLocked = () => !isAdmin() && refs() < gate("online");
 function buy(id) {
   const tab = render.tab || "theme", it = { theme: S.THEMES, dice: S.DICE, frame: S.FRAMES, ball: S.BALLS }[tab].find((x) => x.id === id);
+  const miss = isAdmin() ? [] : S.missing(st, it, refs(), cfg().gates);
+  if (miss.length) { tg.haptic("error"); if (miss.some((x) => x.startsWith("دعوت"))) inviteSheet(`«${it.name}» قفله`, it.tier === 3 ? gate("tier3") : gate("tier2")); else toast("🔒 لازمه: " + miss.join(" · ")); return; }
   if (!isAdmin() && st.coins < it.price) { tg.haptic("error"); return toast("سکه‌ات کافی نیست — چند دست بازی کن 🙂"); }
   if (!isAdmin()) st.coins -= it.price; if (!st.owned[tab].includes(id)) st.owned[tab].push(id); st.eq[tab] = id; S.save(st); sfx.coin(); tg.haptic("success"); toast(`«${it.name}» مال تو شد!`); render();
 }
 function daily() {
   const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
   st.dayStreak = st.daily === y ? st.dayStreak + 1 : 1;
-  const amount = 50 + Math.min(st.dayStreak, 7) * 10;
+  const amount = rewardOf(50 + Math.min(st.dayStreak, 7) * 10);
   st.daily = S.today(); st.coins += amount; S.save(st); sfx.coin(); confetti(document.body, 50); toast(`🎁 ${fa(amount)} سکه گرفتی! (روز ${fa(st.dayStreak)} پیاپی)`); render();
 }
 function claim(id) {
   const it = st.quest.items.find((x) => x.id === id), q = S.QUESTS.find((x) => x.id === id);
   if (!it || it.done || it.n < q.goal) return;
-  it.done = true; st.coins += q.reward; S.save(st); sfx.coin(); toast(`+${fa(q.reward)} سکه`); render();
+  it.done = true; const rw = rewardOf(q.reward); st.coins += rw; S.save(st); sfx.coin(); toast(`+${fa(rw)} سکه`); render();
 }
 
 // ---------------------------------------------------------------- sheets
@@ -219,6 +237,7 @@ function pickGame(id, startTab = "bot") {
     m.querySelector("#x").onclick = () => m.remove();
     m.querySelector("#go").onclick = () => {
       m.remove();
+      if (tab === "bot" && level === "hard" && !isAdmin() && refs() < gate("hard")) return inviteSheet("سطح سخت قفله", gate("hard"));
       if (tab === "bot") { st.level = level; S.save(st); startGame(id, { level, mode, side }); } else searchOnline(id);
     };
   };
@@ -226,12 +245,14 @@ function pickGame(id, startTab = "bot") {
   m.onclick = (e) => { if (e.target === m) m.remove(); };
 }
 function pickOnline() {
+  if (onlineLocked()) return inviteSheet("بازی آنلاین قفله", gate("online"));
   const m = sheet(`<div class="emoji">🌐</div><h2>بازی آنلاین</h2><p>یک بازی انتخاب کن تا حریف پیدا کنیم</p><div class="ogrid">${Object.entries(GAMES).filter(([, g]) => g.net !== false).map(([id, g]) => `<button data-o="${id}" class="glass"><span>${g.emoji}</span>${g.name}</button>`).join("")}</div><div class="btns" style="margin-top:14px"><button class="btn ghost" id="x">بستن</button></div>`);
   m.querySelectorAll("[data-o]").forEach((b) => (b.onclick = () => { m.remove(); searchOnline(b.dataset.o); }));
   m.querySelector("#x").onclick = () => m.remove();
   m.onclick = (e) => { if (e.target === m) m.remove(); };
 }
 function searchOnline(id) {
+  if (onlineLocked()) return inviteSheet("بازی آنلاین قفله", gate("online"));
   const G = GAMES[id];
   const m = sheet(`<div class="emoji">${G.emoji}</div><h2>دنبال حریف می‌گردیم…</h2><p id="sst">در حال اتصال به سرور (بار اول ممکنه تا یک دقیقه طول بکشه)</p>
    <div class="radar big"><i></i><i></i><i></i><b>🔎</b></div><div class="rew" style="margin:10px 0"><div id="tm">۰ ثانیه</div></div>
@@ -267,7 +288,7 @@ async function startGame(id, opts) {
   let mod;
   try { mod = await import(GAMES[id].mod); } catch (e) { toast("خطا در بارگذاری بازی"); return exitGame(); }
   const ctx = {
-    ...opts, meIcon: myIcon(), ball: S.BALLS.find((b) => b.id === (isAdmin() || st.owned.ball?.includes(st.eq.ball) ? st.eq.ball : "pearl")) || S.BALLS[0], net: opts.online ? opts.net : null, exit: requestExit, toast,
+    ...opts, meIcon: myIcon(), stageLocked: !isAdmin() && refs() < gate("stage"), ball: S.BALLS.find((b) => b.id === (isAdmin() || st.owned.ball?.includes(st.eq.ball) ? st.eq.ball : "pearl")) || S.BALLS[0], net: opts.online ? opts.net : null, exit: requestExit, toast,
     restart: () => startGame(id, opts),
     event: (ev) => { S.questEvent(st, ev); S.save(st); },
     finish: (outcome, extra = {}) => showResult(id, opts, outcome, extra),
@@ -293,7 +314,7 @@ function showResult(id, opts, outcome, extra) {
   const before = lvl(), online = !!opts.online;
   if (online) { netDone = true; activeNet?.close(); }
   const r = S.recordResult(st, id, outcome, { level: opts.level, reward: extra.reward || 0, online, opp: opts.opp?.name });
-  const up = lvl() > before;
+  const up = lvl() > before; HUB.stat(id, outcome);
   const T = { win: ["🏆", "بردی!", online ? "حریف واقعی رو شکست دادی!" : "عالی بود، حریف رو شکست دادی"], loss: ["💪", "این بار نشد", "یه بار دیگه، قطعا می‌بری"], draw: ["🤝", "مساوی شد", "حریف سرسختی بود"] }[outcome];
   const m = sheet(`<div class="emoji">${T[0]}</div><h2>${T[1]}</h2><p>${T[2]}</p>${up ? `<p style="color:var(--gold);font-weight:800">⭐ سطح ${fa(lvl())} شدی!</p>` : ""}
    <div class="rew"><div class="g">+${fa(r.coins)} 🪙</div><div class="x">+${fa(r.xp)} ⚡</div></div>
@@ -304,6 +325,62 @@ function showResult(id, opts, outcome, extra) {
 }
 
 // ---------------------------------------------------------------- boot
+
+// ---------------------------------------------------------------- admin panel (👑)
+let adminTab = "over", adminQ = "", adminPage = 0;
+const ago = (t) => { if (!t) return "—"; const d = Math.max(0, Date.now() / 1000 - t); return d < 90 ? "الان" : d < 5400 ? `${fa(Math.round(d / 60))} دقیقه پیش` : d < 129600 ? `${fa(Math.round(d / 3600))} ساعت پیش` : `${fa(Math.round(d / 86400))} روز پیش`; };
+function adminShell() {
+  const t = (id, n) => `<button data-at="${id}" class="${adminTab === id ? "on" : ""}">${n}</button>`;
+  return `${topbar()}<div class="screen"><div class="sec"><h3>👑 پنل مدیریت</h3><small>فقط برای ادمین</small></div>
+   <div class="tabs">${t("over", "نمای کلی")}${t("users", "کاربران")}${t("set", "تنظیمات")}${t("msg", "پیام/هدیه")}</div><div id="ab" class="glass" style="padding:14px;min-height:120px">⏳ در حال بارگذاری…</div></div>${nav()}`;
+}
+function ask(title, placeholder, cb, value = "", type = "text") {
+  const m = sheet(`<h2>${title}</h2><input class="inp" id="v" type="${type}" placeholder="${placeholder}" value="${esc(value)}"><div class="btns"><button class="btn ghost" id="x">بستن</button><button class="btn" id="ok">تایید</button></div>`);
+  m.querySelector("#x").onclick = () => m.remove();
+  m.querySelector("#ok").onclick = () => { const v = m.querySelector("#v").value.trim(); m.remove(); cb(v); };
+}
+async function loadAdmin() {
+  app.querySelectorAll("[data-at]").forEach((b) => (b.onclick = () => { sfx.tap(); adminTab = b.dataset.at; render(); }));
+  const box = app.querySelector("#ab"); if (!box) return;
+  const fail = (r) => { box.innerHTML = `<p style="color:var(--bad)">${esc(r.error || "خطا")}</p><button class="btn violet" id="rt">تلاش دوباره</button>`; box.querySelector("#rt").onclick = loadAdmin; };
+  if (adminTab === "over") {
+    const r = await HUB.admin("overview"); if (!r.ok) return fail(r);
+    const card = (n, l) => `<div class="stat glass"><b>${fa(n)}</b><small>${l}</small></div>`, a = r.arena || {};
+    box.innerHTML = `<div class="stats four" style="grid-template-columns:repeat(2,1fr)">${card(r.total, "کل کاربران")}${card(r.online_now, "آنلاین (۵ دقیقه)")}${card(r.active_24h, "فعال ۲۴ ساعت")}${card(r.new_24h, "جدید ۲۴ ساعت")}${card(r.bot_users, "استارت‌کرده‌ی ربات")}${card(r.invites, "کل دعوت‌ها")}${card(r.plays, "کل بازی‌ها")}${card(a.rooms ?? 0, "اتاق آنلاین فعال")}</div>
+     <div class="sec"><h3>🎮 محبوب‌ترین بازی‌ها</h3></div>${(r.games.length ? r.games : []).map(([g, n]) => `<div class="row"><span>${GAMES[g]?.emoji || "🎮"} ${GAMES[g]?.name || g}</span><b>${fa(n)}</b></div>`).join("") || `<p style="color:var(--mute)">هنوز آماری ثبت نشده</p>`}
+     <p style="font-size:11px;color:var(--mute);margin-top:10px">آمار روی سرور ربات نگه‌داری می‌شه و با ری‌دیپلوی رایگان Render ممکنه صفر بشه (مگر HUB_FILE روی دیسک دائمی باشه).</p>`;
+  } else if (adminTab === "users") {
+    box.innerHTML = `<input class="inp" id="q" placeholder="جستجو: نام، یوزرنیم یا آیدی" value="${esc(adminQ)}"><div id="ul">⏳</div><div class="btns"><button class="btn ghost" id="pv">قبلی</button><button class="btn ghost" id="nx">بعدی</button></div>`;
+    const q = box.querySelector("#q"); let tmr; q.oninput = () => { clearTimeout(tmr); tmr = setTimeout(() => { adminQ = q.value.trim(); adminPage = 0; loadAdmin(); }, 500); };
+    box.querySelector("#pv").onclick = () => { if (adminPage > 0) { adminPage--; loadAdmin(); } };
+    box.querySelector("#nx").onclick = () => { adminPage++; loadAdmin(); };
+    const r = await HUB.admin("users", { q: adminQ, page: adminPage }); const ul = box.querySelector("#ul"); if (!r.ok) return fail(r);
+    ul.innerHTML = `<p style="font-size:12px;color:var(--mute)">${fa(r.count)} کاربر</p>` + r.users.map((u) => `<div class="row" style="flex-wrap:wrap;gap:6px"><div style="flex:1;min-width:150px"><b>${esc(u.name)}</b> ${u.username ? `<small>@${esc(u.username)}</small>` : ""}${u.banned ? " 🚫" : ""}<br><small style="color:var(--mute)">${u.id} · ${fa(u.plays)} بازی · ${fa(u.wins)} برد · ${fa(u.refs)} دعوت · ${ago(u.last)}</small></div>
+      <button class="chip" data-msg="${u.id}">💬</button><button class="chip" data-gift="${u.id}">🪙</button><button class="chip" data-ban="${u.id}" data-on="${u.banned ? 0 : 1}">${u.banned ? "✅ رفع بن" : "🚫"}</button></div>`).join("");
+    ul.querySelectorAll("[data-msg]").forEach((b) => (b.onclick = () => ask("پیام به کاربر", "متن پیام (از طرف ربات)", async (v) => { if (!v) return; const x = await HUB.admin("message", { uid: b.dataset.msg, text: v }); toast(x.ok ? "ارسال شد (اگه ربات رو استارت کرده باشه می‌رسه)" : x.error); })));
+    ul.querySelectorAll("[data-gift]").forEach((b) => (b.onclick = () => ask("هدیه‌ی سکه", "تعداد سکه", async (v) => { const x = await HUB.admin("grant", { uid: b.dataset.gift, coins: +v }); toast(x.ok ? "هدیه ثبت شد؛ دفعه‌ی بعد که وارد شد می‌گیره" : x.error); }, "", "number")));
+    ul.querySelectorAll("[data-ban]").forEach((b) => (b.onclick = async () => { const x = await HUB.admin("ban", { uid: b.dataset.ban, on: b.dataset.on === "1" }); toast(x.ok ? (x.banned ? "کاربر بسته شد" : "رفع بن شد") : x.error); loadAdmin(); }));
+  } else if (adminTab === "set") {
+    const c = HUB.state.config, g = c.gates;
+    const num = (id, l, v, hint = "") => `<label style="display:block;margin:8px 0"><span style="font-size:13px">${l}</span><small style="color:var(--mute);display:block">${hint}</small><input class="inp" id="${id}" type="number" min="0" step="any" value="${v}"></label>`;
+    box.innerHTML = `<label style="display:block;margin:0 0 8px"><span style="font-size:13px">📢 اعلان روی صفحه‌ی اصلی (خالی = بدون اعلان)</span><input class="inp" id="an" maxlength="400" value="${esc(c.announce)}"></label>
+     ${num("rm", "ضریب سکه‌ی برد (کندی پیشرفت)", c.reward_mult, "۱ = عادی ؛ ۰٫۵ = نصف ؛ کمتر = کندتر")}
+     ${num("g_online", "دعوت لازم برای بازی آنلاین", g.online)}${num("g_tier2", "دعوت لازم برای آیتم‌های سطح ۲", g.tier2)}${num("g_tier3", "دعوت لازم برای آیتم‌های سطح ۳ (ماهانه)", g.tier3)}
+     ${num("g_stage", "دعوت لازم برای رفتن به مرحله‌ی بعد (توپ‌باز بعد مرحله ۱۰)", g.stage)}${num("g_hard", "دعوت لازم برای سطح سخت ربات", g.hard)}
+     <button class="btn" id="sv" style="width:100%;margin-top:10px">ذخیره و اعمال برای همه</button>`;
+    box.querySelector("#sv").onclick = async () => {
+      const v = (id) => +box.querySelector("#" + id).value || 0;
+      const r = await HUB.admin("config", { config: { announce: box.querySelector("#an").value, reward_mult: v("rm") || 0.5, gates: { online: v("g_online"), tier2: v("g_tier2"), tier3: v("g_tier3"), stage: v("g_stage"), hard: v("g_hard") } } });
+      if (r.ok) { S.setRewardMult(HUB.state.config.reward_mult); toast("ذخیره شد ✅"); sfx.coin(); } else toast(r.error);
+    };
+  } else {
+    box.innerHTML = `<div class="sec" style="margin-top:0"><h3>📣 پیام همگانی</h3></div><p style="font-size:12px;color:var(--mute)">برای همه‌ی کسانی که ربات رو استارت کرده‌ان ارسال می‌شه.</p><textarea class="inp" id="bt" rows="3" maxlength="1500" placeholder="متن پیام…"></textarea><button class="btn" id="bs" style="width:100%">ارسال به همه</button>
+     <div class="sec"><h3>🪙 هدیه‌ی سکه به همه</h3></div><input class="inp" id="gc" type="number" min="1" placeholder="تعداد سکه برای هر نفر"><input class="inp" id="gn" maxlength="60" placeholder="توضیح (مثلا: هدیه‌ی شب یلدا)"><button class="btn violet" id="gs" style="width:100%">ثبت هدیه</button>`;
+    box.querySelector("#bs").onclick = () => { const t = box.querySelector("#bt").value.trim(); if (!t) return; ask("ارسال به همه؟", "برای تایید «بله» بنویس", async (v) => { if (v !== "بله") return toast("لغو شد"); const r = await HUB.admin("broadcast", { text: t }); toast(r.ok ? `در صف ارسال: ${fa(r.queued)} نفر` : r.error); }); };
+    box.querySelector("#gs").onclick = async () => { const c = +box.querySelector("#gc").value; if (!c) return; const r = await HUB.admin("grant", { uid: "all", coins: c, note: box.querySelector("#gn").value || "هدیه از مدیر" }); toast(r.ok ? `برای ${fa(r.granted)} نفر ثبت شد` : r.error); };
+  }
+}
+
 (async function boot() {
   const t0 = Date.now();
   tg.ready();
@@ -315,5 +392,15 @@ function showResult(id, opts, outcome, extra) {
   render();
   const sp = document.getElementById("splash");
   if (sp) { sp.classList.add("out"); setTimeout(() => sp.remove(), 800); }
+  S.setRewardMult(HUB.state.config.reward_mult);
+  HUB.hello().then(async (r) => {
+    S.setRewardMult(HUB.state.config.reward_mult);
+    if (r.ok && r.grants?.length) {
+      const total = r.grants.reduce((a, x) => a + (x.coins || 0), 0); st.coins += total; S.save(st); HUB.ack(r.grants.map((x) => x.id));
+      toast(`🎁 ${fa(total)} سکه هدیه از مدیر گرفتی!`); sfx.coin();
+    }
+    if (r.banned) { app.innerHTML = `<div class="screen" style="display:grid;place-items:center;text-align:center"><div><div style="font-size:48px">🚫</div><h2>دسترسی شما بسته شده</h2></div></div>`; return; }
+    if (!document.querySelector(".modal") && (view === "hub" || view === "store")) render();
+  });
   window.__app = { get st() { return st; }, go: (v) => { view = v; render(); }, start: startGame };
 })();

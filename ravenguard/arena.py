@@ -60,6 +60,7 @@ class Arena:
         self.rooms = {}
         self.tickets = {}                # ticket -> (room, seat)
         self.joined_at = {}
+        self.banned = None               # optional callable uid -> bool (set by the server)
 
     # ------------------------------------------------------------------ joining
     def join(self, game, name, emoji, init_data, photo=""):
@@ -69,6 +70,8 @@ class Arena:
         if self.token and not user:
             return None, "ورود معتبر نیست؛ مینی‌اپ را از داخل تلگرام باز کنید"
         uid = user["id"] if user else "anon-" + secrets.token_hex(4)
+        if self.banned and user and self.banned(uid):
+            return None, "دسترسی شما بسته شده است"
         name = (name or (user or {}).get("first_name") or "بازیکن")[:24]
         emoji = (emoji or "🧑")[:4]
         photo = photo if isinstance(photo, str) and photo.startswith("https://") and len(photo) <= 300 and '"' not in photo and "'" not in photo and "<" not in photo else ""

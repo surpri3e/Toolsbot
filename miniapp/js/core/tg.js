@@ -22,7 +22,7 @@ export const tg = {
     try { const b = W?.BackButton; if (!b) return; b.offClick?.(tg._back); tg._back = fn; if (fn) { b.onClick(fn); b.show(); } else b.hide(); } catch {}
   },
   share(text) {
-    try { W?.openTelegramLink?.(`https://t.me/share/url?url=${encodeURIComponent(inviteLink())}&text=${encodeURIComponent(text)}`); } catch {}
+    try { W?.openTelegramLink?.(`https://t.me/share/url?url=${encodeURIComponent(inviteLink(this.user().id || 0))}&text=${encodeURIComponent(text)}`); } catch {}
   },
   cloud: W?.CloudStorage || null,
 };
