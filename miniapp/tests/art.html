@@ -1,0 +1,20 @@
+<!doctype html><meta charset=utf-8><body style="margin:0;background:#222"><canvas id=c width=1100 height=1500></canvas>
+<script type=module>
+import * as A from '../js/games/royale/art/index.js';
+const c=document.getElementById('c'),g=c.getContext('2d'); g.fillStyle='#4a8a3a'; g.fillRect(0,0,1100,1500);
+// card portraits
+A.ALL_IDS.forEach((id,i)=>{ const x=10+(i%12)*90, y=10+Math.floor(i/12)*110; g.drawImage(A.cardPortrait(id,84,104,1),x,y); });
+// towers
+let y0=240;
+[['p',0,0],['p',1,0],['k',0,0],['k',1,1],['p',0,0.5],['k',0,1]].forEach(([k,team,aw],i)=>{ A.drawTower(g,k,{x:60+i*100,y:y0+90,team,t:1,awake:!!aw||k==='p',atk:i==3?0.5:0,destroyed:i==4?0.6:i==5?1:0,hp:i==2?0.25:1}); });
+['cannon','archertower','bombtower','barracks'].forEach((id,i)=>{ A.drawBuilding(g,id,{x:700+i*90,y:y0+90,team:i%2,t:1,atk:i==0?0.5:0}); });
+// chests
+['wood','silver','gold','magic'].forEach((k,i)=>{ A.drawChest(g,k,{x:70+i*130,y:420,s:1,open:i>1?0.8:0,t:1,glow:.3}); });
+// spell fx
+['fireball','arrows','lightning','freeze'].forEach((k,i)=>{ A.drawSpellFx(g,k,{x:640+i*110,y:420,p:0.35,r:46,team:0}); });
+// icons
+['elixir','coin','gem','trophy','crown','sword','shield','chest','cards','fire','lock','gear'].forEach((n,i)=>A.drawIcon(g,n,30+i*50,500,1.5));
+// arena
+g.drawImage(A.arenaBackground(1),20,540); A.drawRiverWaves(g,1.2);
+document.title='done';
+</script>

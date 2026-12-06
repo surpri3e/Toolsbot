@@ -1,0 +1,15 @@
+<!doctype html><meta charset=utf-8><body style="margin:0;background:#4a8a3a"><canvas id=c width=1200 height=900></canvas>
+<script type=module>
+import { drawUnit } from '../js/games/royale/art/units.js';
+const ids=['knight','archer','golem','goblin','skeleton','darkknight','bomber','icewarrior','armored','warriorking','firewizard','dragon','bats','phoenix','fairy','gargoyle'];
+const c=document.getElementById('c'),g=c.getContext('2d');
+ids.forEach((id,i)=>{ const col=i%8,row=Math.floor(i/8);
+ [[0,0,0],[1,1,0],[0,1,.6]].forEach(([team,moving,atk],k)=>{ g.save(); g.scale(2.4,2.4); drawUnit(g,id,{x:20+col*60+ (k%1),y:60+row*130+k*0+ k*0,team,t:1.3,moving:!!moving,atk,face:1}); g.restore(); });
+});
+// row layout: draw per id three variants vertically
+g.clearRect(0,0,1200,900); g.fillStyle='#4a8a3a'; g.fillRect(0,0,1200,900);
+ids.forEach((id,i)=>{ const col=i%8,row=Math.floor(i/8);
+ [[0,0,0],[1,1,0],[0,1,.6]].forEach(([team,moving,atk],k)=>{ g.save(); g.scale(2.2,2.2); drawUnit(g,id,{x:34+col*64+(k*0),y:48+row*190/2.2+k*44,team,t:1.3,moving:!!moving,atk,face:1}); g.restore(); });
+});
+document.title='done';
+</script>
