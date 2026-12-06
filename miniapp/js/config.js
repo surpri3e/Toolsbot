@@ -7,3 +7,6 @@ export const API = (q || "https://toolsbot-telegram-4l2b.onrender.com").replace(
 export const BOT = "RavenGuardBOT";
 export const APP = "";
 export const inviteLink = () => (APP ? `https://t.me/${BOT}/${APP}` : `https://t.me/${BOT}?start=play`);
+
+// Telegram numeric ids of admins: everything in the store is free and unlocked for them. Send /id to the bot to see yours.
+export const ADMINS = [];

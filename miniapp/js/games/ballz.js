@@ -2,7 +2,7 @@ import { sfx, confetti, fa } from "../core/fx.js";
 import { el, shell } from "./common.js";
 
 // Ballz: aim with a drag, fire a stream of balls at numbered bricks; every round the wall moves down one row.
-const COLS = 7, CELL = 50, W = COLS * CELL, ROWS = 9, FLOOR = ROWS * CELL + 50, H = FLOOR + 14, R = 6, SPEED = 11;
+const COLS = 7, CELL = 50, W = COLS * CELL, ROWS = 9, FLOOR = ROWS * CELL + 50, H = FLOOR + 14, R = 7, SPEED = 12;
 const BEST = "rg_ballz_best";
 // colour ramp by brick strength (cool -> hot)
 const STOPS = [[0, [64, 224, 255]], [8, [90, 140, 255]], [20, [150, 100, 255]], [40, [255, 95, 190]], [70, [255, 150, 70]], [110, [255, 80, 80]]];
@@ -27,7 +27,9 @@ export function mount(host, ctx) {
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.aspectRatio = `${W}/${H}`;
   const g = cv.getContext("2d");
   const $ = (id) => info.querySelector(id);
-  const AIM_HINT = "بکش و جهت رو تنظیم کن؛ رها کنی شلیک می‌شه";
+  const AIM_HINT = "هرجای صفحه رو لمس کن و بکش؛ رها کنی شلیک می‌شه";
+  const skin = ctx.ball || { c1: "#fff", c2: "#8fd6ff", trail: [160, 210, 255] };
+  let aimA = -Math.PI / 2, recoil = 0;
 
   let round = 1, count = 1, launcherX = W / 2, over = false, alive = true, phase = "aim";
   let bricks = [], picks = [], balls = [], parts = [], rings = [], texts = [], stars = [];
@@ -51,13 +53,14 @@ export function mount(host, ctx) {
   const burst = (x, y, col, n = 12, sp = 3.4) => { for (let i = 0; i < n; i++) { const a = rnd() * 6.283, s = (0.4 + rnd()) * sp; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 0.6, life: 1, d: 0.025 + rnd() * 0.03, s: 1.5 + rnd() * 3, col }); } };
   const tone = () => { if (clock - lastSfx > 3) { lastSfx = clock; sfx.tap(); } };
 
+  // any touch point gives a direction; points below the launcher fire at the shallowest angle on that side
+  const angleTo = (dx, dy) => (dy >= -2 ? (dx >= 0 ? -0.16 : -Math.PI + 0.16) : Math.max(-Math.PI + 0.16, Math.min(-0.16, Math.atan2(dy, dx))));
   function fire() {
     if (!aim || phase !== "aim") return;
     const dx = aim.x - launcherX, dy = aim.y - (FLOOR - R);
-    if (dy > -14) { aim = null; return; } // dragged below the launcher = cancel
-    const a = Math.max(-Math.PI + 0.14, Math.min(-0.14, Math.atan2(dy, dx)));
+    const a = angleTo(dx, dy);
     vel = { vx: Math.cos(a) * SPEED, vy: Math.sin(a) * SPEED };
-    toFire = count; fireTimer = 0; landedX = null; extra = 0; broke = 0; phase = "fire"; tFire = 0; fast = 1; aim = null; sfx.tap();
+    aimA = a; toFire = count; fireTimer = 0; landedX = null; extra = 0; broke = 0; phase = "fire"; tFire = 0; fast = 1; aim = null; sfx.tap();
     hint.textContent = "";
   }
 
@@ -84,7 +87,7 @@ export function mount(host, ctx) {
     clock++;
     if (phase === "fire") {
       tFire++;
-      if (toFire > 0 && --fireTimer <= 0) { balls.push({ x: launcherX, y: FLOOR - R, vx: vel.vx, vy: vel.vy, tr: [] }); toFire--; fireTimer = 5; muzzle = 1; burst(launcherX, FLOOR - R, [255, 211, 107], 3, 2); }
+      if (toFire > 0 && --fireTimer <= 0) { balls.push({ x: launcherX, y: FLOOR - R, vx: vel.vx, vy: vel.vy, tr: [] }); toFire--; fireTimer = 4; muzzle = 1; recoil = 1; burst(launcherX + Math.cos(aimA) * 18, FLOOR - R + Math.sin(aimA) * 18, skin.trail, 4, 2.6); }
       if (tFire === 480) ff.hidden = false;
     }
     for (const b of balls) {
@@ -126,21 +129,18 @@ export function mount(host, ctx) {
     parts = parts.filter((p) => p.life > 0);
     for (const r of rings) { r.r += 2.6; r.life -= 0.05; } rings = rings.filter((r) => r.life > 0);
     for (const t of texts) { t.y -= 0.6; t.life -= 0.02; } texts = texts.filter((t) => t.life > 0);
-    shake *= 0.86; muzzle *= 0.85; flashRed *= 0.96; banner = Math.max(0, banner - 0.012);
+    shake *= 0.86; muzzle *= 0.85; recoil *= 0.82; flashRed *= 0.96; banner = Math.max(0, banner - 0.012);
     for (const s of stars) { s.y += s.v; if (s.y > H) { s.y = 0; s.x = rnd() * W; } }
   }
 
-  // Where would the aimed ball bounce? Returns dotted-line points and the end point.
+  // Straight aim line up to the first brick (or the wall); no bounce preview.
   function trace(a) {
-    let x = launcherX, y = FLOOR - R, vx = Math.cos(a) * 4, vy = Math.sin(a) * 4; const pts = []; let bounces = 0;
-    for (let i = 0; i < 520; i++) {
+    let x = launcherX, y = FLOOR - R; const vx = Math.cos(a) * 4, vy = Math.sin(a) * 4, pts = [];
+    for (let i = 0; i < 400; i++) {
       x += vx; y += vy;
-      if (x < R) { x = R; vx = Math.abs(vx); bounces++; } else if (x > W - R) { x = W - R; vx = -Math.abs(vx); bounces++; }
-      if (y < R) { y = R; vy = Math.abs(vy); bounces++; }
-      if (y > FLOOR - R) break;
+      if (x < R || x > W - R || y < R) return { pts, end: { x: Math.max(R, Math.min(W - R, x)), y: Math.max(R, y) }, hit: false };
       if (bricks.some((k) => x > k.c * CELL + 2 - R && x < k.c * CELL + CELL - 2 + R && y > k.r * CELL + 2 - R && y < k.r * CELL + CELL - 2 + R)) return { pts, end: { x, y }, hit: true };
-      if (i % 5 === 0) pts.push({ x, y });
-      if (bounces > 3) break;
+      if (i % 4 === 0) pts.push({ x, y });
     }
     return { pts, end: null, hit: false };
   }
@@ -193,35 +193,38 @@ export function mount(host, ctx) {
       g.fillStyle = "#c9ffe0"; g.font = "900 15px system-ui"; g.textAlign = "center"; g.fillText("+", px, py + 1);
       const a = clock * 0.06 + p.ph; g.fillStyle = "#fff"; g.beginPath(); g.arc(px + Math.cos(a) * 16, py + Math.sin(a) * 16, 1.8, 0, 7); g.fill();
     }
-    // aim guide
+    // aim guide: clean dotted beam
     if (aim && phase === "aim") {
-      const dx = aim.x - launcherX, dy = aim.y - (FLOOR - R);
-      if (dy < -14) {
-        const a = Math.max(-Math.PI + 0.14, Math.min(-0.14, Math.atan2(dy, dx))), t = trace(a);
-        t.pts.forEach((q, i) => {
-          const f = 1 - i / (t.pts.length + 6), ph = (Math.sin(clock * 0.25 - i * 0.7) + 1) / 2;
-          g.fillStyle = `rgba(255,255,255,${(0.25 + 0.6 * f) * (0.55 + 0.45 * ph)})`; g.beginPath(); g.arc(q.x, q.y, 1.6 + 1.6 * f, 0, 7); g.fill();
-        });
-        if (t.end) { g.strokeStyle = "rgba(255,255,255,.7)"; g.lineWidth = 1.6; g.beginPath(); g.arc(t.end.x, t.end.y, R, 0, 7); g.stroke(); g.fillStyle = "rgba(255,255,255,.12)"; g.fill(); }
-        // power ring around launcher
-        g.strokeStyle = "rgba(255,211,107,.8)"; g.lineWidth = 2; g.beginPath(); g.arc(launcherX, FLOOR - R, 15, a - 0.5, a + 0.5); g.stroke();
-      } else { g.fillStyle = "rgba(255,120,120,.9)"; g.font = "700 12px system-ui"; g.textAlign = "center"; g.fillText("لغو شلیک", launcherX, FLOOR - 28); }
+      const a = angleTo(aim.x - launcherX, aim.y - (FLOOR - R)); aimA += (a - aimA) * 0.5;
+      const t = trace(a);
+      t.pts.forEach((q, i) => {
+        if (i < 3) return;
+        const f = 1 - i / (t.pts.length + 8), ph = (clock * 0.3 - i * 0.5) % 6.283;
+        g.fillStyle = `rgba(255,255,255,${(0.2 + 0.7 * f) * (0.7 + 0.3 * Math.sin(ph))})`; g.beginPath(); g.arc(q.x, q.y, 1.5 + 1.5 * f, 0, 7); g.fill();
+      });
+      if (t.end && t.hit) { g.strokeStyle = "rgba(255,255,255,.6)"; g.lineWidth = 1.5; g.beginPath(); g.arc(t.end.x, t.end.y, R, 0, 7); g.stroke(); }
     }
     // ball trails + balls
     for (const b of balls) {
-      for (let i = 0; i < b.tr.length; i += 2) { const f = i / b.tr.length; g.fillStyle = `rgba(160,210,255,${f * 0.35})`; g.beginPath(); g.arc(b.tr[i], b.tr[i + 1], R * (0.35 + 0.6 * f), 0, 7); g.fill(); }
-      g.save(); g.shadowColor = "#9fe8ff"; g.shadowBlur = 12;
-      const rg = g.createRadialGradient(b.x - 2, b.y - 2, 1, b.x, b.y, R + 1); rg.addColorStop(0, "#fff"); rg.addColorStop(1, "#8fd6ff");
+      const rainbow = skin.rainbow ? [Math.round(127 + 127 * Math.sin(clock * 0.08 + b.x * 0.02)), Math.round(127 + 127 * Math.sin(clock * 0.08 + 2.1)), Math.round(127 + 127 * Math.sin(clock * 0.08 + 4.2))] : null, tc = rainbow || skin.trail;
+      for (let i = 0; i < b.tr.length; i += 2) { const f = i / b.tr.length; g.fillStyle = rgb(tc, 0, f * 0.45); g.beginPath(); g.arc(b.tr[i], b.tr[i + 1], R * (0.3 + 0.7 * f), 0, 7); g.fill(); }
+      g.save(); g.shadowColor = rgb(tc, 0, 1); g.shadowBlur = 16;
+      const rg = g.createRadialGradient(b.x - 2, b.y - 2, 1, b.x, b.y, R + 1); rg.addColorStop(0, skin.c1); rg.addColorStop(1, rainbow ? rgb(rainbow) : skin.c2);
       g.fillStyle = rg; g.beginPath(); g.arc(b.x, b.y, R, 0, 7); g.fill(); g.restore();
     }
-    // launcher
+    // cannon: base, glowing barrel that follows the aim, recoil kick
     const showL = phase === "aim" || toFire > 0, lx = launcherX, ly = FLOOR - R;
     if (showL) {
-      const pl = 1 + 0.1 * Math.sin(clock * 0.1) + muzzle * 0.35;
-      g.save(); g.shadowColor = "#ffd36b"; g.shadowBlur = 18 + muzzle * 20;
-      g.strokeStyle = "rgba(255,211,107,.55)"; g.lineWidth = 2; g.beginPath(); g.arc(lx, ly, 11 * pl, 0, 7); g.stroke();
-      const rg = g.createRadialGradient(lx - 2, ly - 2, 1, lx, ly, R + 2); rg.addColorStop(0, "#fff7d6"); rg.addColorStop(1, "#ffb830");
-      g.fillStyle = rg; g.beginPath(); g.arc(lx, ly, R + 1, 0, 7); g.fill(); g.restore();
+      const ang = phase === "aim" && !aim ? -Math.PI / 2 : aimA, kick = recoil * 6;
+      g.save(); g.translate(lx, ly); g.rotate(ang);
+      g.shadowColor = rgb(skin.trail, 0, 0.9); g.shadowBlur = 14 + muzzle * 18;
+      const bg2 = g.createLinearGradient(0, -6, 0, 6); bg2.addColorStop(0, "#d9dcff"); bg2.addColorStop(1, "#5a5fa8");
+      g.fillStyle = bg2; rr(2 - kick, -6, 24, 12, 5); g.fill();
+      g.fillStyle = rgb(skin.trail, 0, 0.9); rr(20 - kick, -7, 6, 14, 3); g.fill();
+      g.restore();
+      const rg = g.createRadialGradient(lx - 3, ly - 3, 1, lx, ly, 13); rg.addColorStop(0, "#ffffff"); rg.addColorStop(0.5, "#aab0ff"); rg.addColorStop(1, "#3b3f8f");
+      g.fillStyle = rg; g.beginPath(); g.arc(lx, ly, 11, 0, 7); g.fill();
+      g.strokeStyle = rgb(skin.trail, 0, 0.8); g.lineWidth = 2; g.beginPath(); g.arc(lx, ly, 11 + muzzle * 3, 0, 7); g.stroke();
       g.fillStyle = "rgba(0,0,0,.35)"; rr(lx - 15, FLOOR + 3, 30, 13, 6); g.fill();
       g.fillStyle = "#fff"; g.font = "800 11px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("×" + fa(phase === "aim" ? count : toFire), lx, FLOOR + 10);
     }
@@ -248,12 +251,14 @@ export function mount(host, ctx) {
   ff.onclick = () => { fast = fast === 1 ? 3 : 1; };
 
   const pos = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
-  cv.addEventListener("pointerdown", (e) => { if (phase !== "aim") return; cv.setPointerCapture(e.pointerId); aim = pos(e); });
-  cv.addEventListener("pointermove", (e) => { if (aim && phase === "aim") aim = pos(e); });
-  cv.addEventListener("pointerup", () => { if (aim) fire(); });
-  cv.addEventListener("pointercancel", () => { aim = null; });
-  cv.style.touchAction = "none";
+  // the whole game screen is the touch area (not just the canvas)
+  const area = host;
+  const down = (e) => { if (phase !== "aim" || e.target.closest("button")) return; try { area.setPointerCapture(e.pointerId); } catch {} aim = pos(e); };
+  const move = (e) => { if (aim && phase === "aim") aim = pos(e); };
+  const up = () => { if (aim) fire(); };
+  area.addEventListener("pointerdown", down); area.addEventListener("pointermove", move); area.addEventListener("pointerup", up); area.addEventListener("pointercancel", () => { aim = null; });
+  area.style.touchAction = "none"; cv.style.touchAction = "none";
   setInfo(); raf = requestAnimationFrame(loop);
   window.__ballz = { state: () => ({ round, count, phase, bricks: bricks.length }), shoot: (x, y) => { aim = { x, y }; fire(); }, aimAt: (x, y) => { aim = { x, y }; } };
-  return () => { alive = false; cancelAnimationFrame(raf); };
+  return () => { alive = false; cancelAnimationFrame(raf); area.removeEventListener("pointerdown", down); area.removeEventListener("pointermove", move); area.removeEventListener("pointerup", up); };
 }

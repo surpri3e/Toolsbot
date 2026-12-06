@@ -1,4 +1,5 @@
 import { tg } from "./core/tg.js";
+import { ADMINS } from "./config.js";
 import { sfx, setSound, fa, sleep, confetti } from "./core/fx.js";
 import * as S from "./core/store.js";
 import * as NET from "./core/net.js";
@@ -98,17 +99,18 @@ function hubView() {
    <div class="sec"><h3>🎯 ماموریت‌های امروز</h3></div>${quests}</div>${nav()}`;
 }
 function storeView(tab = "theme") {
-  const cat = { theme: S.THEMES, dice: S.DICE, frame: S.FRAMES }[tab];
+  const cat = { theme: S.THEMES, dice: S.DICE, frame: S.FRAMES, ball: S.BALLS }[tab];
   const pv = (it) => tab === "theme" ? `<div class="pv" style="background:linear-gradient(145deg,${it.a},${it.b})"><div style="width:56px;height:56px;border-radius:14px;background:${it.board};box-shadow:inset 0 0 0 2px rgba(255,255,255,.25)"></div></div>`
+    : tab === "ball" ? `<div class="pv" style="background:linear-gradient(145deg,#1b1458,#0a0728)"><div class="bpv" style="background:radial-gradient(circle at 35% 30%,${it.c1},${it.c2});box-shadow:0 0 18px ${it.c2},-26px 6px 10px -4px ${it.c2}55,-44px 10px 8px -6px ${it.c2}22"></div></div>`
     : tab === "dice" ? `<div class="pv" style="background:rgba(255,255,255,.06)"><div class="dpv" style="--dface:${it.face};--dpip:${it.pip}"></div></div>`
     : `<div class="pv" style="background:rgba(255,255,255,.06)"><div class="ava" style="--frame:${it.css};width:64px;height:64px"><span style="font-size:30px">${st.profile.emoji && st.profile.emoji !== "📷" ? st.profile.emoji : esc([...myName()][0] || "؟")}</span></div></div>`;
   const items = cat.map((it) => {
-    const own = st.owned[tab].includes(it.id), eq = st.eq[tab] === it.id;
+    const own = isAdmin() || st.owned[tab].includes(it.id), eq = st.eq[tab] === it.id;
     const act = eq ? `<button class="btn ghost" disabled style="box-shadow:none">انتخاب‌شده ✓</button>` : own ? `<button class="btn violet" data-eq="${it.id}" style="box-shadow:0 3px 0 #3d24a8">استفاده</button>` : `<button class="btn" data-buy="${it.id}"><span class="coin" style="width:16px;height:16px"></span>${fa(it.price)}</button>`;
     return `<div class="item glass ${eq ? "eq" : ""}">${pv(it)}<h5>${it.name}</h5>${act}</div>`;
   }).join("");
   const tb = (id, t) => `<button data-tab="${id}" class="${tab === id ? "on" : ""}">${t}</button>`;
-  return `${topbar()}<div class="screen"><div class="sec"><h3>🛍️ فروشگاه</h3></div><div class="tabs">${tb("theme", "تم")}${tb("dice", "تاس")}${tb("frame", "قاب")}</div><div class="grid2">${items}</div></div>${nav()}`;
+  return `${topbar()}<div class="screen"><div class="sec"><h3>🛍️ فروشگاه</h3></div><div class="tabs">${tb("theme", "تم")}${tb("dice", "تاس")}${tb("frame", "قاب")}${tb("ball", "توپ‌باز ⚪")}</div>${isAdmin() ? `<div class="chip" style="margin:0 0 10px">👑 حالت ادمین: همه‌چیز رایگان و باز است</div>` : ""}<div class="grid2">${items}</div></div>${nav()}`;
 }
 const OUT = { w: ["#34d399", "برد"], l: ["#ff5d73", "باخت"], d: ["#ffd36b", "مساوی"] };
 function profileView() {
@@ -155,10 +157,11 @@ function wire() {
   const sn = app.querySelector("#snd"); if (sn) sn.onclick = () => { st.sound = !st.sound; S.save(st); render(); sfx.tap(); };
   const sh = app.querySelector("#share"); if (sh) sh.onclick = () => tg.share("بیا توی بازی‌خانه ریون باهم بازی کنیم! 🎲♞");
 }
+const isAdmin = () => ADMINS.includes(tg.user().id);
 function buy(id) {
-  const tab = render.tab || "theme", it = { theme: S.THEMES, dice: S.DICE, frame: S.FRAMES }[tab].find((x) => x.id === id);
-  if (st.coins < it.price) { tg.haptic("error"); return toast("سکه‌ات کافی نیست — چند دست بازی کن 🙂"); }
-  st.coins -= it.price; st.owned[tab].push(id); st.eq[tab] = id; S.save(st); sfx.coin(); tg.haptic("success"); toast(`«${it.name}» مال تو شد!`); render();
+  const tab = render.tab || "theme", it = { theme: S.THEMES, dice: S.DICE, frame: S.FRAMES, ball: S.BALLS }[tab].find((x) => x.id === id);
+  if (!isAdmin() && st.coins < it.price) { tg.haptic("error"); return toast("سکه‌ات کافی نیست — چند دست بازی کن 🙂"); }
+  if (!isAdmin()) st.coins -= it.price; if (!st.owned[tab].includes(id)) st.owned[tab].push(id); st.eq[tab] = id; S.save(st); sfx.coin(); tg.haptic("success"); toast(`«${it.name}» مال تو شد!`); render();
 }
 function daily() {
   const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
@@ -262,7 +265,7 @@ async function startGame(id, opts) {
   let mod;
   try { mod = await import(GAMES[id].mod); } catch (e) { toast("خطا در بارگذاری بازی"); return exitGame(); }
   const ctx = {
-    ...opts, meIcon: myIcon(), net: opts.online ? opts.net : null, exit: requestExit, toast,
+    ...opts, meIcon: myIcon(), ball: S.BALLS.find((b) => b.id === (isAdmin() || st.owned.ball?.includes(st.eq.ball) ? st.eq.ball : "pearl")) || S.BALLS[0], net: opts.online ? opts.net : null, exit: requestExit, toast,
     restart: () => startGame(id, opts),
     event: (ev) => { S.questEvent(st, ev); S.save(st); },
     finish: (outcome, extra = {}) => showResult(id, opts, outcome, extra),

@@ -20,12 +20,20 @@ export const FRAMES = [
   { id: "neon", name: "نئون", price: 400, css: "linear-gradient(135deg,#00f5ff,#7c5cff,#ff3dcb)" },
   { id: "flame", name: "شعله", price: 700, css: "linear-gradient(135deg,#fff200,#ff7a00,#e0002a)" },
 ];
+export const BALLS = [
+  { id: "pearl", name: "مروارید", price: 0, c1: "#ffffff", c2: "#8fd6ff", trail: [160, 210, 255] },
+  { id: "fire", name: "آتشین", price: 250, c1: "#fff3b0", c2: "#ff6a00", trail: [255, 120, 30] },
+  { id: "ice", name: "یخ", price: 300, c1: "#eafcff", c2: "#22d3ee", trail: [80, 220, 255] },
+  { id: "toxic", name: "سمی", price: 400, c1: "#efffd0", c2: "#84ff2a", trail: [140, 255, 60] },
+  { id: "gold", name: "طلایی", price: 600, c1: "#fff8c9", c2: "#ffb800", trail: [255, 200, 60] },
+  { id: "rainbow", name: "رنگین‌کمان", price: 900, c1: "#ffffff", c2: "#ff5fa2", trail: [255, 95, 162], rainbow: true },
+];
 export const LEVEL_OF = (xp) => Math.floor(Math.sqrt(xp / 40)) + 1;
 export const XP_FOR = (lvl) => 40 * (lvl - 1) * (lvl - 1);
 
 const fresh = () => ({
   coins: 200, xp: 0, wins: 0, losses: 0, draws: 0, streak: 0, best: 0, daily: "", dayStreak: 0,
-  owned: { theme: ["night"], dice: ["ivory"], frame: ["plain"] }, eq: { theme: "night", dice: "ivory", frame: "plain" },
+  owned: { theme: ["night"], dice: ["ivory"], frame: ["plain"], ball: ["pearl"] }, eq: { theme: "night", dice: "ivory", frame: "plain", ball: "pearl" },
   games: {}, quest: { day: "", items: [] }, sound: true, level: "medium",
   profile: { name: "", emoji: "", bio: "" }, online: { w: 0, l: 0, d: 0 }, hist: [], since: today(),
 });
