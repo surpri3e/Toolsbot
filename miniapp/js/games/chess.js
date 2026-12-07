@@ -17,6 +17,7 @@ export function mount(host, ctx) {
   let sel = -1, targets = [], last = [], chkSq = -1, resignArm = 0;
   const lost = { 1: [], [-1]: [] }; // pieces taken from each colour, by type
   const timers = new Set();
+  const MOVE_MS = 820;
   const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
 
   const sh = shell(host, online ? "شطرنج آنلاین" : "شطرنج");
@@ -81,6 +82,22 @@ export function mount(host, ctx) {
     }
     layer.appendChild(b); later(() => b.remove(), 800);
   }
+  // glowing comet trail from the origin to the destination square, and a ripple where the piece lands
+  function trail(a, b, col) {
+    const [x0, y0] = pos(a), [x1, y1] = pos(b), dx = (x1 - x0), dy = (y1 - y0), len = Math.hypot(dx, dy) * 12.5, ang = Math.atan2(dy, dx) * 180 / Math.PI;
+    layer.appendChild(el(`<div class="ch-trail ${col > 0 ? "w" : "b"}" style="left:${(x0 + 0.5) * 12.5}%;top:${(y0 + 0.5) * 12.5}%;width:${len}%;transform:rotate(${ang}deg)"></div>`));
+    const d = el(`<div class="ch-from" style="left:${x0 * 12.5}%;top:${y0 * 12.5}%"></div>`); layer.appendChild(d);
+    later(() => layer.querySelectorAll(".ch-trail,.ch-from").forEach((n) => n.remove()), MOVE_MS + 700);
+  }
+  function ripple(sq, col) {
+    const [x, y] = pos(sq), r = el(`<div class="ch-ripple ${col > 0 ? "w" : "b"}" style="left:${x * 12.5}%;top:${y * 12.5}%"></div>`);
+    layer.appendChild(r); later(() => r.remove(), 800);
+  }
+  // before any move (bot or remote) the piece is lifted for a moment so the player can see what is about to move
+  function preview(m, fn) {
+    const n = pieces.get(m.from); n?.classList.add("up", "pre"); sqEl[m.from].classList.add("sel");
+    later(() => { n?.classList.remove("up", "pre"); if (alive) fn(); }, 520);
+  }
   function banner(text, bad) {
     const n = el(`<div class="ch-banner ${bad ? "bad" : ""}">${text}</div>`);
     board.appendChild(n); later(() => n.remove(), 1500);
@@ -105,19 +122,21 @@ export function mount(host, ctx) {
       const ce = pieces.get(capSq);
       lost[-col].push(Math.abs(before.b[capSq]));
       pieces.delete(capSq);
-      if (ce) { later(() => { ce.classList.add("gone"); burst(capSq, col); }, 220); later(() => ce.remove(), 700); }
-      board.classList.add("shake"); later(() => board.classList.remove("shake"), 420);
+      if (ce) { later(() => { ce.classList.add("gone"); burst(capSq, col); }, MOVE_MS * 0.78); later(() => ce.remove(), MOVE_MS * 0.78 + 600); }
+      later(() => { board.classList.add("shake"); later(() => board.classList.remove("shake"), 420); }, MOVE_MS * 0.78);
     }
     const node = pieces.get(m.from);
     pieces.delete(m.from); pieces.set(m.to, node);
+    trail(m.from, m.to, col);
     place(node, m.to);
-    node.style.setProperty("--hop", t === 2 ? "-46%" : "-24%");
-    node.classList.add("lift", "hop"); later(() => node.classList.remove("lift", "hop"), 460);
+    node.style.setProperty("--hop", t === 2 ? "-52%" : "-34%");
+    node.classList.add("lift", "hop"); later(() => node.classList.remove("lift", "hop"), MOVE_MS + 60);
+    later(() => ripple(m.to, col), MOVE_MS * 0.82);
     if (t === 6 && Math.abs(m.to - m.from) === 2) {
       const [rf, rt] = m.to > m.from ? [m.from + 3, m.from + 1] : [m.from - 4, m.from - 1];
-      const rn = pieces.get(rf); pieces.delete(rf); pieces.set(rt, rn); place(rn, rt);
+      const rn = pieces.get(rf); pieces.delete(rf); pieces.set(rt, rn); rn.classList.add("lift", "hop", "late"); place(rn, rt); later(() => rn.classList.remove("lift", "hop", "late"), MOVE_MS + 300);
     }
-    if (promoType) later(() => { node.innerHTML = pieceSvg(promoType, col); }, 200);
+    if (promoType) later(() => { node.innerHTML = pieceSvg(promoType, col); ripple(m.to, col); }, MOVE_MS * 0.8);
     return capSq >= 0;
   }
 
@@ -151,7 +170,8 @@ export function mount(host, ctx) {
     clearSel();
     if (online) ctx.net.send({ t: "move", from: m.from, to: m.to, ...(m.promo ? { promo: m.promo } : {}) });
     move(m);
-    if (!over && !online) botTurn();
+    if (!over && !online) later(botTurn, MOVE_MS + 350);
+    else if (!over) busy = true, later(() => { busy = false; }, MOVE_MS * 0.5);
   }
 
   // Applies a move to the state and the screen (mine, the bot's or the remote player's).
@@ -163,12 +183,12 @@ export function mount(host, ctx) {
     last = [m.from, m.to];
     const s = C.status(st);
     chkSq = s.check ? (st.turn === 1 ? st.kw : st.kb) : -1;
-    took ? sfx.capture() : sfx.land();
+    later(() => { if (alive) took ? sfx.capture() : sfx.land(); }, MOVE_MS * 0.8);
     paint(); trays();
     bar.turn(st.turn === mySide ? 0 : 1);
     pieces.forEach((n) => n.classList.remove("chk-k"));
-    if (s.check && !s.over) { pieces.get(chkSq)?.classList.add("chk-k"); banner("کیش!", st.turn === mySide); sfx.capture(); }
-    if (s.over) { if (s.reason === "checkmate") { pieces.get(chkSq)?.classList.add("fall"); later(() => banner("کیش‌ومات!", st.turn === mySide), 300); } return finish(s); }
+    if (s.check && !s.over) later(() => { if (!alive) return; pieces.get(chkSq)?.classList.add("chk-k"); banner("کیش!", st.turn === mySide); sfx.capture(); }, MOVE_MS * 0.85);
+    if (s.over) { if (s.reason === "checkmate") { later(() => { pieces.get(chkSq)?.classList.add("fall"); banner("کیش‌ومات!", st.turn === mySide); }, MOVE_MS); } return finish(s, MOVE_MS + 500); }
     hint.textContent = s.check ? (st.turn === mySide ? "کیش! پادشاهت در خطره ⚠️" : "کیش! 💥") : st.turn === mySide ? "نوبت توئه؛ یک مهره رو لمس کن" : online ? `${opp.name} داره بازی می‌کنه…` : "";
   }
 
@@ -177,17 +197,17 @@ export function mount(host, ctx) {
     later(() => {
       if (!alive) return;
       const m = C.botMove(st, ctx.level);
-      later(() => { if (!alive) return; busy = false; if (m) move(m); }, 250);
+      later(() => { if (!alive) return; if (!m) { busy = false; return; } preview(m, () => { busy = false; move(m); }); }, 350 + Math.random() * 450);
     }, 60);
   }
 
-  function finish(s) {
+  function finish(s, wait = 0) {
     over = true; clearSel();
     const outcome = s.result === "draw" ? "draw" : (s.result === "white") === (mySide === 1) ? "win" : "loss";
     hint.textContent = (REASONS[s.reason] || "") + (outcome === "win" ? " 🏆 بردی!" : outcome === "loss" ? " باختی" : "");
     bar.turn(-1);
     outcome === "win" ? (sfx.win(), confetti()) : outcome === "loss" ? sfx.lose() : sfx.home();
-    later(() => ctx.finish(outcome, { reward: 0 }), 900);
+    later(() => ctx.finish(outcome, { reward: 0 }), 900 + wait);
   }
   function endByResign(win) {
     if (over) return; over = true; clearSel(); bar.turn(-1);
@@ -215,7 +235,7 @@ export function mount(host, ctx) {
       if (msg.t === "resign") endByResign(true);
       else if (msg.t === "move" && !over && st.turn !== mySide) {
         const m = { from: msg.from, to: msg.to, ...(msg.promo ? { promo: msg.promo } : {}) };
-        if (C.isLegal(st, m)) move(m); else ctx.toast("حرکت نامعتبر از حریف دریافت شد");
+        if (C.isLegal(st, m)) preview(m, () => move(m)); else ctx.toast("حرکت نامعتبر از حریف دریافت شد");
       }
     }
   })();

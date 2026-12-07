@@ -137,41 +137,6 @@ class Hub:
             self.dirty = True
         return {"ok": True}
 
-    # ---------------------------------------------------------------- arena leaderboard
-    ARENA_STEP = 40   # max trophy gain accepted per submit
-    ARENA_GAP = 8     # min seconds between accepted submits
-
-    def arena_submit(self, init_data, tr, name, lvl):
-        user = self.auth(init_data)
-        if not user:
-            return {"ok": False}
-        try:
-            tr, lvl = int(tr), int(lvl)
-        except (TypeError, ValueError):
-            return {"ok": False}
-        with self.lock:
-            u = self.users.get(str(user["id"])) or self.touch(user)
-            a = u.setdefault("arena", {"tr": 0, "at": 0})
-            now = self.clock()
-            tr = max(0, min(tr, 9999))
-            if tr > a["tr"]:
-                if now - a["at"] < self.ARENA_GAP:
-                    return {"ok": True, "tr": a["tr"]}
-                tr = min(tr, a["tr"] + self.ARENA_STEP)
-            a.update(tr=tr, at=now, name=str(name or user.get("first_name") or "?")[:20], lvl=max(1, min(lvl, 60)))
-            self.dirty = True
-        return {"ok": True, "tr": tr}
-
-    def arena_top(self, init_data, n=20):
-        user = self.auth(init_data)
-        with self.lock:
-            rows = [(int(uid), v["arena"]) for uid, v in self.users.items() if v.get("arena") and not v.get("banned")]
-        rows.sort(key=lambda r: -r[1]["tr"])
-        me = user["id"] if user else None
-        top = [{"name": a["name"], "tr": a["tr"], "lvl": a.get("lvl", 1), "me": uid == me} for uid, a in rows[:n]]
-        rank = next((i + 1 for i, (uid, _) in enumerate(rows) if uid == me), 0) if me and not any(t["me"] for t in top) else 0
-        return {"ok": True, "top": top, "rank": rank}
-
     # ---------------------------------------------------------------- admin API
     def admin(self, init_data, body, arena=None):
         user = self.auth(init_data)

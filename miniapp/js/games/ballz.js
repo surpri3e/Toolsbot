@@ -2,7 +2,7 @@ import { sfx, confetti, fa } from "../core/fx.js";
 import { el, shell } from "./common.js";
 
 // Ballz: aim with a drag, fire a stream of balls at numbered bricks; every round the wall moves down one row.
-const COLS = 7, CELL = 50, W = COLS * CELL, ROWS = 9, FLOOR = ROWS * CELL + 50, H = FLOOR + 14, R = 7, SPEED = 12;
+const COLS = 7, CELL = 50, W = COLS * CELL, ROWS = 9, FLOOR = ROWS * CELL + 50, H = FLOOR + 60, R = 7, SPEED = 12;
 const BEST = "rg_ballz_best";
 // colour ramp by brick strength (cool -> hot)
 const STOPS = [[0, [64, 224, 255]], [8, [90, 140, 255]], [20, [150, 100, 255]], [40, [255, 95, 190]], [70, [255, 150, 70]], [110, [255, 80, 80]]];
@@ -55,7 +55,7 @@ export function mount(host, ctx) {
 
   // any touch point gives a direction; points below the launcher fire at the shallowest angle on that side
   // full 360 aiming: any touch direction works; near-horizontal shots are nudged slightly upward so they always return
-  const angleTo = (dx, dy) => { let a = Math.atan2(dy, dx); if (Math.abs(Math.sin(a)) < 0.12) a = Math.cos(a) >= 0 ? -0.12 : -Math.PI + 0.12; return a; };
+  const angleTo = (dx, dy) => { let a = Math.atan2(dy, dx); if (Math.abs(Math.sin(a)) < 0.035) a = Math.cos(a) >= 0 ? -0.035 : -Math.PI + 0.035; return a; };
   function fire() {
     if (!aim || phase !== "aim") return;
     const dx = aim.x - launcherX, dy = aim.y - (FLOOR - R);
@@ -209,6 +209,8 @@ export function mount(host, ctx) {
     if (aim && phase === "aim") {
       const a = angleTo(aim.x - launcherX, aim.y - (FLOOR - R)); aimA = a;
       const t = trace(a);
+      // a downward aim: show the real direction first (the ball bounces off the floor), then the rebound path
+      if (Math.sin(a) > 0.05) { const lx0 = launcherX, ly0 = FLOOR - R; for (let k = 1; k <= 7; k++) { const d = 12 + k * 6, f = 1 - k / 8; g.fillStyle = `rgba(255,214,120,${0.25 + 0.6 * f})`; g.beginPath(); g.arc(lx0 + Math.cos(a) * d, ly0 + Math.sin(a) * d, 2.4 * f + 1, 0, 7); g.fill(); } }
       t.pts.forEach((q, i) => {
         if (i < 3) return;
         const f = 1 - i / (t.pts.length + 8), ph = (clock * 0.3 - i * 0.5) % 6.283;

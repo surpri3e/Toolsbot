@@ -1,7 +1,0 @@
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><link rel=stylesheet href="../css/arena.css"><body style="margin:0;background:#0b0820"><div id=h style="height:100dvh;display:flex;flex-direction:column"></div>
-<script type=module>
-import { createBattle } from '../js/games/arena/battle.js';
-import { DICT } from '../js/games/arena/data.js';
-const t=k=>DICT.fa[k]||k;
-window.B=createBattle(document.getElementById('h'),{t,deck:['knight','archer','goblin','skeleton','bats','bomber','cannon','fireball'],lv:()=>1,botLv:1,botName:'ربات',meName:'من',onEnd:r=>{window.RES=r},onPause:()=>{}});
-</script>
