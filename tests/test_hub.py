@@ -77,3 +77,22 @@ class HubTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArenaRankTests(unittest.TestCase):
+    def test_submit_caps_gain_and_ranks(self):
+        import time as _t
+        clock = [1000.0]
+        h = Hub(token="T", tg=None, admins=(), path="/tmp/_arena_test.json", clock=lambda: clock[0])
+        h.users, h.dirty = {}, False
+        h.auth = lambda init: {"id": int(init), "first_name": "P" + init} if init else None
+        self.assertTrue(h.arena_submit("1", 500, "Ali", 3)["ok"])
+        self.assertEqual(h.users["1"]["arena"]["tr"], 40)          # gain capped per submit
+        self.assertEqual(h.arena_submit("1", 900, "Ali", 3)["tr"], 40)  # rate limited
+        clock[0] += 20
+        self.assertEqual(h.arena_submit("1", 900, "Ali", 3)["tr"], 80)
+        h.arena_submit("2", 10, "Sara", 1)
+        r = h.arena_top("2")
+        self.assertEqual([t["name"] for t in r["top"]], ["Ali", "Sara"])
+        self.assertTrue(r["top"][1]["me"])
+        self.assertFalse(h.arena_submit("", 5, "x", 1)["ok"])

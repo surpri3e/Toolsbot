@@ -97,6 +97,10 @@ class App:
                         return self._json(app.hub.ack(str(body.get("initData", "")), body.get("ids")))
                     if u.path == "/api/stat":
                         return self._json(app.hub.stat(str(body.get("initData", "")), str(body.get("game", "")), str(body.get("outcome", ""))))
+                    if u.path == "/api/arena/submit":
+                        return self._json(app.hub.arena_submit(str(body.get("initData", "")), body.get("tr"), body.get("name"), body.get("lvl")))
+                    if u.path == "/api/arena/top":
+                        return self._json(app.hub.arena_top(str(body.get("initData", ""))))
                     if u.path == "/api/admin":
                         return self._json(app.hub.admin(str(body.get("initData", "")), body, a))
                     if u.path == "/api/cancel":

@@ -28,3 +28,5 @@ export async function hello() {
 export const ack = (ids) => post("/api/ack", { ids });
 export const stat = (game, outcome) => { post("/api/stat", { game, outcome }, 8000); };
 export async function admin(op, data = {}) { const r = await post("/api/admin", { op, ...data }, 20000); if (r.config) setCfg(r.config); return r; }
+export const arenaSubmit = (tr, name, lvl) => { post("/api/arena/submit", { tr, name, lvl }, 8000); };
+export const arenaTop = () => post("/api/arena/top", {}, 10000);
