@@ -97,7 +97,7 @@ export function mount(host, ctx) {
     clock++;
     if (phase === "fire") {
       tFire++;
-      if (toFire > 0 && --fireTimer <= 0) { balls.push({ x: launcherX, y: FLOOR - R, vx: vel.vx, vy: vel.vy, tr: [], fresh: true }); toFire--; fireTimer = 4; muzzle = 1; recoil = 1; burst(launcherX + Math.cos(aimA) * 18, FLOOR - R + Math.sin(aimA) * 18, skin.trail, 4, 2.6); }
+      if (toFire > 0 && --fireTimer <= 0) { balls.push({ x: launcherX, y: FLOOR - R, vx: vel.vx, vy: vel.vy, tr: [], fresh: vel.vy > 0 }); toFire--; fireTimer = 4; muzzle = 1; recoil = 1; burst(launcherX + Math.cos(aimA) * 18, FLOOR - R + Math.sin(aimA) * 18, skin.trail, 4, 2.6); }
       if (tFire === 480) ff.hidden = false;
     }
     for (const b of balls) {
@@ -108,7 +108,7 @@ export function mount(host, ctx) {
         if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx); } else if (b.x > W - R) { b.x = W - R; b.vx = -Math.abs(b.vx); }
         if (b.y < R) { b.y = R; b.vy = Math.abs(b.vy); }
         if (Math.abs(b.vy) < 1) b.vy = b.vy < 0 ? -1 : 1;
-        if (b.y >= FLOOR - R && b.vy > 0 && b.fresh) { b.vy = -b.vy; b.fresh = false; b.y = FLOOR - R - 1; burst(b.x, FLOOR - 2, skin.trail, 3, 2); }
+        if (b.fresh) { if (b.y >= H - R - 2 && b.vy > 0) { b.vy = -b.vy; b.fresh = false; b.y = H - R - 3; burst(b.x, H - 3, skin.trail, 3, 2); } }
         else if (b.y >= FLOOR - R && b.vy > 0) { b.done = true; b.y = FLOOR - R; if (landedX === null) landedX = Math.max(R, Math.min(W - R, b.x)); burst(b.x, FLOOR - 2, [255, 255, 255], 3, 1.4); break; }
         for (let i = bricks.length - 1; i >= 0; i--) {
           const k = bricks[i], x0 = k.c * CELL + 2, y0 = k.r * CELL + 2, x1 = x0 + CELL - 4, y1 = y0 + CELL - 4;
@@ -147,9 +147,10 @@ export function mount(host, ctx) {
   // Straight aim line up to the first brick or wall; a downward aim bounces once off the floor.
   function trace(a) {
     let x = launcherX + Math.cos(a) * 18, y = FLOOR - R + Math.sin(a) * 18, vx = Math.cos(a) * 4, vy = Math.sin(a) * 4, bounced = vy <= 0; const pts = [];
+    const bottom = H - R - 2;
     for (let i = 0; i < 420; i++) {
       x += vx; y += vy;
-      if (y >= FLOOR - R && !bounced) { vy = -vy; y = FLOOR - R; bounced = true; }
+      if (y >= bottom && !bounced) { vy = -vy; y = bottom; bounced = true; }
       if (x < R || x > W - R || y < R) return { pts, end: { x: Math.max(R, Math.min(W - R, x)), y: Math.max(R, y) }, hit: false };
       if (bricks.some((k) => x > k.c * CELL + 2 - R && x < k.c * CELL + CELL - 2 + R && y > k.r * CELL + 2 - R && y < k.r * CELL + CELL - 2 + R)) return { pts, end: { x, y }, hit: true };
       if (i % 4 === 0 && i > 3) pts.push({ x, y });
@@ -209,8 +210,6 @@ export function mount(host, ctx) {
     if (aim && phase === "aim") {
       const a = angleTo(aim.x - launcherX, aim.y - (FLOOR - R)); aimA = a;
       const t = trace(a);
-      // a downward aim: show the real direction first (the ball bounces off the floor), then the rebound path
-      if (Math.sin(a) > 0.05) { const lx0 = launcherX, ly0 = FLOOR - R; for (let k = 1; k <= 7; k++) { const d = 12 + k * 6, f = 1 - k / 8; g.fillStyle = `rgba(255,214,120,${0.25 + 0.6 * f})`; g.beginPath(); g.arc(lx0 + Math.cos(a) * d, ly0 + Math.sin(a) * d, 2.4 * f + 1, 0, 7); g.fill(); } }
       t.pts.forEach((q, i) => {
         if (i < 3) return;
         const f = 1 - i / (t.pts.length + 8), ph = (clock * 0.3 - i * 0.5) % 6.283;
