@@ -113,8 +113,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .hint{min-height:22px;color:var(--mute);font-size:13.5px;text-align:center}
 
 /* ludo board */
-.lboard{width:min(100%,calc(100dvh - 285px),520px);aspect-ratio:1;border-radius:20px;padding:6px;background:linear-gradient(145deg,rgba(255,255,255,.25),rgba(255,255,255,.04));box-shadow:0 20px 40px rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.2)}
-.lboard svg{width:100%;height:100%;display:block;border-radius:14px;overflow:visible}
+.lboard{width:min(100%,calc(100dvh - 255px),560px);aspect-ratio:1;border-radius:10px;padding:0;box-shadow:0 18px 36px rgba(0,0,0,.55)}
+.lboard svg{width:100%;height:100%;display:block;border-radius:8px;overflow:visible}
 .tok{transition:transform .2s cubic-bezier(.3,.9,.4,1.2);cursor:default}
 .tok.can{cursor:pointer}
 .tok.can .halo{animation:halo .8s ease-in-out infinite alternate;opacity:1}
