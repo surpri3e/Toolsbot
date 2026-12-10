@@ -70,3 +70,37 @@ class TG:
                 continue
             raise err
         raise last or TGError(method, "failed")
+
+    def send_file(self, method, field, filename, data, content_type="application/octet-stream", timeout=300, **params):
+        """multipart/form-data upload (sendAudio etc.); a dedicated connection so big uploads never block the keep-alive one."""
+        import uuid
+        b = uuid.uuid4().hex
+        parts = []
+        for k, v in params.items():
+            if v is not None:
+                parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+        safe = "".join(c if c.isalnum() or c in "._- " else "_" for c in filename)[:80] or "file"
+        parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{field}"; filename="{safe}"\r\nContent-Type: {content_type}\r\n\r\n'.encode())
+        head, tail = b"".join(parts), f"\r\n--{b}--\r\n".encode()
+        last = None
+        for attempt in range(2):
+            conn = http.client.HTTPSConnection(self.HOST, timeout=timeout)
+            try:
+                conn.putrequest("POST", self._path + method)
+                conn.putheader("Content-Type", f"multipart/form-data; boundary={b}")
+                conn.putheader("Content-Length", str(len(head) + len(data) + len(tail)))
+                conn.endheaders()
+                conn.send(head)
+                conn.send(data)
+                conn.send(tail)
+                raw = conn.getresponse().read()
+                body = json.loads(raw)
+            except (OSError, http.client.HTTPException, ValueError) as exc:
+                last = TGError(method, f"network error: {type(exc).__name__}")
+                continue
+            finally:
+                conn.close()
+            if body.get("ok"):
+                return body["result"]
+            raise TGError(method, body.get("description", "error"), body.get("error_code"))
+        raise last or TGError(method, "failed")

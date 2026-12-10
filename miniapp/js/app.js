@@ -5,6 +5,7 @@ import { sfx, setSound, fa, sleep, confetti } from "./core/fx.js";
 import * as S from "./core/store.js";
 import * as NET from "./core/net.js";
 import { LEVELS, el } from "./games/common.js";
+import { openPodSheet } from "./pod.js";
 import { ART as PIECES } from "./games/chessart.js";
 
 const app = document.getElementById("app");
@@ -99,6 +100,7 @@ function hubView() {
   }).join("");
   return `${topbar()}<div class="screen">
    ${cfg().announce ? `<div class="glass" style="padding:12px 14px;margin-bottom:10px;border:1px solid rgba(255,211,107,.5)">📢 ${esc(cfg().announce)}</div>` : ""}<div class="hero glass" style="--i:0"><div class="gift">🎁</div><div style="flex:1"><h3>هدیه روزانه</h3><p>${can ? "هر روز سر بزن، جایزه‌ات بزرگ‌تر میشه" : "امروز گرفتی؛ فردا دوباره بیا"}</p></div><button class="btn" id="daily" ${can ? "" : "disabled"}>${can ? "بگیر" : "✓"}</button></div>
+   ${isAdmin() ? `<button class="onl glass" id="pod" style="--i:1"><span class="radar"><b>✂️</b></span><span style="flex:1;text-align:right"><b>تقطیع پادکست و موزیک</b><small>فقط برای ادمین؛ MP3 رو تکه‌تکه کن و بگیر</small></span><span class="go">◀</span></button>` : ""}
    <button class="onl glass" id="online" style="--i:1"><span class="radar"><i></i><i></i><b>🌐</b></span><span style="flex:1;text-align:right"><b>بازی آنلاین با آدم‌ها</b><small>حریف واقعی پیدا کن؛ ۳۰٪ جایزه بیشتر</small></span><span class="go">◀</span></button>
    <div class="sec"><h3>🎮 بازی کن</h3><small>با ربات یا آنلاین</small></div><div class="tiles">${tiles}</div>
    <div class="sec"><h3>🎯 ماموریت‌های امروز</h3></div>${quests}</div>${nav()}`;
@@ -159,6 +161,7 @@ function wire() {
     t.addEventListener("pointerleave", reset); t.addEventListener("pointerup", reset); t.addEventListener("pointercancel", reset);
   });
   const d = app.querySelector("#daily"); if (d) d.onclick = daily;
+  const pd = app.querySelector("#pod"); if (pd) pd.onclick = () => { sfx.tap(); openPodSheet({ el, toast, fa, sfx, initData: () => window.Telegram?.WebApp?.initData || "" }); };
   const on = app.querySelector("#online"); if (on) on.onclick = () => { sfx.tap(); pickOnline(); };
   const ed = app.querySelector("#edit"); if (ed) ed.onclick = () => { sfx.tap(); editProfile(); };
   const sn = app.querySelector("#snd"); if (sn) sn.onclick = () => { st.sound = !st.sound; S.save(st); render(); sfx.tap(); };

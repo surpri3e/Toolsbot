@@ -78,3 +78,25 @@ class HubTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class PodSendTests(unittest.TestCase):
+    def test_pod_send_admin_only(self):
+        tok = "123:ABC"
+        h = Hub(tok, None, [1], os.path.join(tempfile.mkdtemp(), "h.json"))
+        calls = []
+
+        class FakeTG:
+            def send_file(self, *a, **kw):
+                calls.append((a, kw))
+
+        meta = {"title": "ep", "part": 2, "total": 4, "dur": 1800}
+        self.assertEqual(h.pod_send(signed(tok, 2), meta, b"x")[1], 403)      # non-admin
+        self.assertEqual(h.pod_send(signed(tok, 1), meta, b"x")[1], 503)      # no bot
+        h.tg = FakeTG()
+        self.assertEqual(h.pod_send(signed(tok, 1), meta, b"")[1], 413)
+        self.assertEqual(h.pod_send(signed(tok, 1), meta, b"x" * (h.POD_MAX + 1))[1], 413)
+        r, code = h.pod_send(signed(tok, 1), meta, b"audio")
+        self.assertEqual((code, r["ok"]), (200, True))
+        a, kw = calls[0]
+        self.assertEqual((kw["chat_id"], kw["title"], kw["duration"]), (1, "ep (2/4)", 1800))
