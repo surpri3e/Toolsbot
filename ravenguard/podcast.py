@@ -19,8 +19,8 @@ def frame_at(b, p):
     return (144 if m1 else 72) * kbps * 1000 // sr + pad, (1152 if m1 else 576) / sr
 
 
-def split_mp3(data, seg_sec):
-    """Cut MP3 bytes into parts of ~seg_sec seconds. Returns [(bytes, seconds)]; the last part may be shorter.
+def cut_mp3(data, seg_sec):
+    """Cut points [(start, end, seconds)] for parts of ~seg_sec; data may be bytes or an mmap. Parts of ~seg_sec seconds. Returns [(bytes, seconds)]; the last part may be shorter.
     Raises ValueError('no-mp3') when no MP3 frames are found."""
     n, pos = len(data), 0
     if data[:3] == b"ID3" and n > 10:
@@ -39,8 +39,33 @@ def split_mp3(data, seg_sec):
     if not frames:
         raise ValueError("no-mp3")
     cuts.append((start, n, t - cut_t))
-    out = []
-    for i, (a, b, d) in enumerate(cuts):
-        # the first part keeps the ID3 tag (starts at 0); the rest are bare frames
-        out.append((data[a:b], d))
-    return out
+    return cuts
+
+
+def split_mp3(data, seg_sec):
+    return [(data[a:b], d) for a, b, d in cut_mp3(data, seg_sec)]
+
+
+MAX_PART = 49_000_000     # Bot API upload limit is 50 MB per file
+MAX_URL = 600_000_000
+
+
+def max_minutes(kbps):
+    return max(1, int(MAX_PART * 8 / (kbps * 1000) / 60) - 1)
+
+
+def fetch_url(url, dest, limit=MAX_URL, timeout=60):
+    """Stream a direct http(s) link to the file `dest` (follows redirects). Returns bytes written."""
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    n = 0
+    with urllib.request.urlopen(req, timeout=timeout) as r, open(dest, "wb") as f:
+        while True:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            n += len(chunk)
+            if n > limit:
+                raise ValueError("too-big")
+            f.write(chunk)
+    return n

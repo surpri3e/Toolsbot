@@ -56,6 +56,25 @@ class BotFlowTests(unittest.TestCase):
         self.assertEqual(self.sent[0][1]["chat_id"], 1)
         self.assertEqual(self.sent[2][1]["title"], "ep (3/3)")
 
+    def test_podcast_command_and_url(self):
+        from ravenguard import podcast
+        def fake(url, dest, **k):
+            open(dest, "wb").write(FR * 30000)
+        podcast.fetch_url = fake
+        m = {"message_id": 9, "chat": {"id": 1, "type": "private"}, "from": {"id": 1, "first_name": "A"}, "text": "/podcast"}
+        self.g.on_message(m, False)
+        self.assertIn("لینک مستقیم", self.tg.of("sendMessage")[0]["text"])
+        self.tg.clear()
+        self.g.on_message(dict(m, text="https://x.y/ep.mp3"), False)
+        self.assertIn("pc:5", str(self.tg.of("sendMessage")[0]["reply_markup"]))
+        self.g.on_callback({"id": "c", "from": {"id": 1}, "data": "pc:5", "message": {"message_id": 8, "chat": {"id": 1, "type": "private"}}})
+        import time
+        for _ in range(60):
+            if len(self.sent) == 3:
+                break
+            time.sleep(0.05)
+        self.assertEqual(len(self.sent), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
