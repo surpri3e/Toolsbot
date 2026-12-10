@@ -9,7 +9,7 @@ import threading
 import time
 from collections import deque
 
-from . import panel, rules
+from . import panel, podcast, rules
 from .store import (BOOL_KEYS, CAPTCHA_MODES, LOCK_ALIASES, LOCK_KEYS, LOCK_LABEL, MAX_FILTERS, MAX_LINK_ALLOW,
                     MAX_REPLIES, MAX_SCHEDULES, MAX_TRUSTED, NUM_LIMITS)
 from .tg import TGError
@@ -701,25 +701,91 @@ class Guard:
     # ---------------------------------------------------------------- private chat
     hub = None
 
+    # ---- podcast splitter (admin only, all inside the bot chat)
+    POD_CHIPS = (5, 10, 15, 20, 30, 45)
+    pod_pending = None
+
+    def pod_is_admin(self, uid):
+        return bool(self.hub and uid is not None and self.hub.is_admin(uid))
+
+    def pod_incoming(self, m):
+        """Admin sent an audio/music/podcast file in private chat → show the cut settings."""
+        a = m.get("audio") or m.get("document") or m.get("voice")
+        if not a:
+            return False
+        name = a.get("file_name") or ""
+        mime = a.get("mime_type") or ""
+        cid, uid = m["chat"]["id"], m["from"]["id"]
+        if m.get("document") and not (mime.startswith("audio/") or name.lower().endswith((".mp3", ".m4a", ".ogg", ".wav"))):
+            return False
+        if not (mime == "audio/mpeg" or name.lower().endswith(".mp3")):
+            self._try("sendMessage", chat_id=cid, reply_to_message_id=m["message_id"],
+                      text="⚠️ فعلاً فقط فایل MP3 قابل تقطیع است (m4a / ogg / ویس نه).")
+            return True
+        size = a.get("file_size") or 0
+        if size > 20_000_000:
+            self._try("sendMessage", chat_id=cid, reply_to_message_id=m["message_id"], parse_mode="HTML",
+                      text=f"⚠️ این فایل <b>{size / 1048576:.0f} مگابایت</b> است و ربات‌های تلگرام فقط فایل تا <b>۲۰ مگابایت</b> را می‌توانند دریافت کنند؛ "
+                           "برای فایل‌های بزرگ‌تر باید ربات روی سرور محلی Bot API اجرا شود.")
+            return True
+        if self.pod_pending is None:
+            self.pod_pending = {}
+        title = (a.get("title") or name.rsplit(".", 1)[0] or "پادکست")[:60]
+        self.pod_pending[uid] = {"file_id": a["file_id"], "title": title, "performer": a.get("performer") or "", "await": False}
+        rows = [[panel.btn(f"{v} دقیقه", f"pc:{v}") for v in self.POD_CHIPS[i:i + 3]] for i in (0, 3)]
+        rows.append([panel.btn("✏️ عدد دلخواه", "pc:custom"), panel.btn("✖️ لغو", "pc:x", "danger")])
+        self._try("sendMessage", chat_id=cid, reply_to_message_id=m["message_id"], parse_mode="HTML",
+                  text=f"✂️ <b>تقطیع «{html.escape(title)}»</b>\nهر قطعه چند دقیقه باشد؟ قطعهٔ آخر ممکن است کوتاه‌تر شود.",
+                  reply_markup={"inline_keyboard": rows})
+        return True
+
+    def pod_run(self, cid, uid, minutes):
+        job = (self.pod_pending or {}).pop(uid, None)
+        if not job:
+            return
+        mid = None
+        try:
+            ok, r = self._try("sendMessage", chat_id=cid, text="⏳ در حال دریافت فایل…")
+            mid = r.get("message_id") if ok and isinstance(r, dict) else None
+            data = self.tg.download(job["file_id"])
+            parts = podcast.split_mp3(data, minutes * 60)
+            n = len(parts)
+            self._try("editMessageText", chat_id=cid, message_id=mid, text=f"✂️ {n} قطعه آماده شد؛ در حال ارسال…")
+            for i, (blob, dur) in enumerate(parts, 1):
+                self.tg.send_file("sendAudio", "audio", f"{job['title']}-{i:02d}.mp3", blob, "audio/mpeg", chat_id=cid,
+                                  title=f"{job['title']} ({i}/{n})", performer=job["performer"] or None, duration=int(dur))
+            self._try("editMessageText", chat_id=cid, message_id=mid, text=f"✅ تمام شد؛ {n} قطعه ارسال شد.")
+        except ValueError:
+            self._try("sendMessage", chat_id=cid, text="❌ این فایل MP3 معتبر نیست.")
+        except TGError as exc:
+            self._try("sendMessage", chat_id=cid, text=f"❌ خطا: {exc.description or exc}")
+        except Exception:
+            log.exception("podcast split failed")
+            self._try("sendMessage", chat_id=cid, text="❌ تقطیع ناموفق بود.")
+
+    def pod_start(self, cid, uid, minutes):
+        threading.Thread(target=self.pod_run, args=(cid, uid, max(1, min(int(minutes), 180))), daemon=True).start()
+
     def on_private(self, m):
         text = (m.get("text") or "").strip()
+        uid = (m.get("from") or {}).get("id")
+        if self.pod_is_admin(uid):
+            if self.pod_pending and (self.pod_pending.get(uid) or {}).get("await") and text.isdigit():
+                return self.pod_start(m["chat"]["id"], uid, int(text))
+            if self.pod_incoming(m):
+                return None
         if self.hub and m.get("from") and not m["from"].get("is_bot"):
             try:
                 ref = self.hub.parse_ref(text.split(" ", 1)[1]) if text.startswith("/start ") else None
                 self.hub.touch(m["from"], "bot", ref)
             except Exception as exc:
                 log.warning("hub touch failed: %s", exc)
-        if self.games_url and self.hub and m.get("from") and self.hub.is_admin(m["from"]["id"]) and (text.startswith("/podcast") or rules.normalize(text) in ("تقطیع پادکست", "تقطیع")):
-            return self._try("sendMessage", chat_id=m["chat"]["id"], text="✂️ تقطیع پادکست / موزیک (MP3)؛ فایل رو انتخاب کن و طول هر قطعه رو بده",
-                             reply_markup={"inline_keyboard": [[panel.btn("✂️ باز کردن تقطیع‌کننده", web_app=self.games_url.rstrip("/") + "/?pod=1", style="success")]]})
         if self.games_url and (text.startswith("/play") or rules.normalize(text) in ("بازی", "بازی ها", "بازی‌ها", "بازی خانه")):
             return self._try("sendMessage", chat_id=m["chat"]["id"], text="🎮 بازی‌خانه ریون؛ منچ، چهار در ردیف، دوز و نقطه‌جعبه با ربات",
                              reply_markup={"inline_keyboard": [[panel.btn("🎲 شروع بازی", web_app=self.games_url, style="success")]]})
         if text.startswith(("/start", "/help")) or rules.normalize(text) in ("راهنما", "کمک", "شروع", "start"):
             intro, markup = panel.render_help("main")
             rows = [[panel.btn("➕ افزودن به گروه", url=f"https://t.me/{self.username}?startgroup=true", style="success")]]
-            if self.games_url and self.hub and self.hub.is_admin(m["from"]["id"]):
-                rows.insert(1, [panel.btn("✂️ تقطیع پادکست و موزیک", web_app=self.games_url.rstrip("/") + "/?pod=1", style="primary")])
             if self.games_url:
                 rows.insert(1, [panel.btn("🎮 بازی‌خانه (بازی با ربات)", web_app=self.games_url, style="primary")])
             rows += markup["inline_keyboard"][:-1] + [[panel.btn("✖️ بستن", "h:close", "danger")]]
@@ -741,6 +807,27 @@ class Guard:
         if data.startswith("v:"):
             return self.on_captcha(cq)
         if data == "noop":
+            return self.answer(cq)
+        if data.startswith("pc:"):
+            uid, rest = cq["from"]["id"], data[3:]
+            if not self.pod_is_admin(uid):
+                return self.answer(cq, "فقط ادمین", True)
+            job = (self.pod_pending or {}).get(uid)
+            cid = (cq.get("message") or {}).get("chat", {}).get("id")
+            if not job:
+                return self.answer(cq, "فایل منقضی شد؛ دوباره بفرست", True)
+            if rest == "x":
+                self.pod_pending.pop(uid, None)
+                self.delete(cid, cq["message"]["message_id"])
+                return self.answer(cq)
+            if rest == "custom":
+                job["await"] = True
+                self.answer(cq)
+                return self._try("sendMessage", chat_id=cid, text="عدد دقیقه را بفرست (مثلاً 25)")
+            if rest.isdigit():
+                self.delete(cid, cq["message"]["message_id"])
+                self.answer(cq)
+                return self.pod_start(cid, uid, int(rest))
             return self.answer(cq)
         msg = cq.get("message") or {}
         chat = msg.get("chat") or {}

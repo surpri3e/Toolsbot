@@ -36,7 +36,6 @@ class App:
         self.received = 0
         self.arena = Arena(token)
         admins = [a for a in os.getenv("ADMIN_IDS", "816822644").replace(" ", "").split(",") if a.isdigit()]
-        self.pod_lock = threading.Lock()
         self.hub = Hub(token, getattr(guard, "tg", None), admins)
         self.arena.banned = self.hub.is_banned
         if guard:
@@ -68,7 +67,7 @@ class App:
                 self.send_response(204)
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-                self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Init, X-Meta")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type")
                 self.send_header("Access-Control-Max-Age", "600")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
@@ -120,33 +119,11 @@ class App:
                     return self._send(200, json.dumps(info).encode(), "application/json")
                 return self._send(404, b"not found")
 
-            def _pod(self, length):
-                """Admin-only audio segment upload: raw MP3 body, signed initData in X-Init, JSON meta (url-encoded) in X-Meta."""
-                if not 0 < length <= app.hub.POD_MAX:
-                    self.close_connection = True
-                    return self._json({"ok": False, "error": "segment too large (max 49 MB)"}, 413)
-                try:
-                    meta = json.loads(urllib.parse.unquote(self.headers.get("X-Meta") or "{}"))
-                    assert isinstance(meta, dict)
-                except Exception:
-                    meta = {}
-                data = bytearray()
-                while len(data) < length:
-                    chunk = self.rfile.read(min(1 << 20, length - len(data)))
-                    if not chunk:
-                        break
-                    data += chunk
-                with app.pod_lock:
-                    res, code = app.hub.pod_send(urllib.parse.unquote(self.headers.get("X-Init") or ""), meta, bytes(data))
-                return self._json(res, code)
-
             def do_POST(self):
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
                 except ValueError:
                     length = -1
-                if self.path.split("?")[0] == "/api/pod":
-                    return self._pod(length)
                 if self.path.startswith("/api/"):
                     if not 0 <= length <= 20_000:
                         return self._send(413, b"too large")

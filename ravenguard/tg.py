@@ -71,6 +71,27 @@ class TG:
             raise err
         raise last or TGError(method, "failed")
 
+    def download(self, file_id, max_bytes=20_000_000, timeout=120):
+        """getFile + download. The standard Bot API only serves files up to 20 MB."""
+        info = self.call("getFile", file_id=file_id)
+        path = info.get("file_path")
+        if not path:
+            raise TGError("getFile", "no file_path")
+        conn = http.client.HTTPSConnection(self.HOST, timeout=timeout)
+        try:
+            conn.request("GET", "/file" + self._path[:-1] + "/" + path)
+            r = conn.getresponse()
+            if r.status != 200:
+                raise TGError("download", f"HTTP {r.status}")
+            data = r.read(max_bytes + 1)
+        except (OSError, http.client.HTTPException) as exc:
+            raise TGError("download", f"network error: {type(exc).__name__}")
+        finally:
+            conn.close()
+        if len(data) > max_bytes:
+            raise TGError("download", "file too big")
+        return data
+
     def send_file(self, method, field, filename, data, content_type="application/octet-stream", timeout=300, **params):
         """multipart/form-data upload (sendAudio etc.); a dedicated connection so big uploads never block the keep-alive one."""
         import uuid

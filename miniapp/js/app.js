@@ -5,7 +5,6 @@ import { sfx, setSound, fa, sleep, confetti } from "./core/fx.js";
 import * as S from "./core/store.js";
 import * as NET from "./core/net.js";
 import { LEVELS, el } from "./games/common.js";
-import { openPodSheet } from "./pod.js";
 import { ART as PIECES } from "./games/chessart.js";
 
 const app = document.getElementById("app");
@@ -405,6 +404,5 @@ async function loadAdmin() {
     if (r.banned) { app.innerHTML = `<div class="screen" style="display:grid;place-items:center;text-align:center"><div><div style="font-size:48px">🚫</div><h2>دسترسی شما بسته شده</h2></div></div>`; return; }
     if (!document.querySelector(".modal") && (view === "hub" || view === "store")) render();
   });
-  if (new URLSearchParams(location.search).has("pod") && isAdmin()) openPodSheet({ el, toast, fa, sfx, initData: () => window.Telegram?.WebApp?.initData || "" });
   window.__app = { get st() { return st; }, go: (v) => { view = v; render(); }, start: startGame };
 })();

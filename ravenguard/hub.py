@@ -137,30 +137,6 @@ class Hub:
             self.dirty = True
         return {"ok": True}
 
-    # ---------------------------------------------------------------- podcast splitter (admin only)
-    POD_MAX = 49_000_000   # Telegram bots may upload up to 50 MB per file
-
-    def pod_send(self, init_data, meta, data):
-        """Relay one audio segment (cut in the admin's browser) to the admin's own chat through the bot."""
-        user = self.auth(init_data)
-        if not user or not self.is_admin(user["id"]):
-            return {"ok": False, "error": "forbidden"}, 403
-        if not self.tg:
-            return {"ok": False, "error": "bot not ready"}, 503
-        if not data or len(data) > self.POD_MAX:
-            return {"ok": False, "error": "segment too large (max 49 MB)"}, 413
-        title = str(meta.get("title") or "audio")[:80]
-        try:
-            dur = max(0, min(int(float(meta.get("dur") or 0)), 86400))
-            part, total = int(meta.get("part") or 1), int(meta.get("total") or 1)
-        except (TypeError, ValueError):
-            return {"ok": False, "error": "bad meta"}, 400
-        try:
-            self.tg.send_file("sendAudio", "audio", f"{title}-{part:02d}.mp3", data, "audio/mpeg", chat_id=user["id"], title=f"{title} ({part}/{total})", performer=str(meta.get("performer") or "RavenGuard")[:60], duration=dur)
-        except Exception as exc:  # TGError / network
-            return {"ok": False, "error": str(exc)[:200]}, 502
-        return {"ok": True}, 200
-
     # ---------------------------------------------------------------- admin API
     def admin(self, init_data, body, arena=None):
         user = self.auth(init_data)
