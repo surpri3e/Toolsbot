@@ -100,7 +100,6 @@ function hubView() {
   }).join("");
   return `${topbar()}<div class="screen">
    ${cfg().announce ? `<div class="glass" style="padding:12px 14px;margin-bottom:10px;border:1px solid rgba(255,211,107,.5)">📢 ${esc(cfg().announce)}</div>` : ""}<div class="hero glass" style="--i:0"><div class="gift">🎁</div><div style="flex:1"><h3>هدیه روزانه</h3><p>${can ? "هر روز سر بزن، جایزه‌ات بزرگ‌تر میشه" : "امروز گرفتی؛ فردا دوباره بیا"}</p></div><button class="btn" id="daily" ${can ? "" : "disabled"}>${can ? "بگیر" : "✓"}</button></div>
-   ${isAdmin() ? `<button class="onl glass" id="pod" style="--i:1"><span class="radar"><b>✂️</b></span><span style="flex:1;text-align:right"><b>تقطیع پادکست و موزیک</b><small>فقط برای ادمین؛ MP3 رو تکه‌تکه کن و بگیر</small></span><span class="go">◀</span></button>` : ""}
    <button class="onl glass" id="online" style="--i:1"><span class="radar"><i></i><i></i><b>🌐</b></span><span style="flex:1;text-align:right"><b>بازی آنلاین با آدم‌ها</b><small>حریف واقعی پیدا کن؛ ۳۰٪ جایزه بیشتر</small></span><span class="go">◀</span></button>
    <div class="sec"><h3>🎮 بازی کن</h3><small>با ربات یا آنلاین</small></div><div class="tiles">${tiles}</div>
    <div class="sec"><h3>🎯 ماموریت‌های امروز</h3></div>${quests}</div>${nav()}`;
@@ -161,7 +160,6 @@ function wire() {
     t.addEventListener("pointerleave", reset); t.addEventListener("pointerup", reset); t.addEventListener("pointercancel", reset);
   });
   const d = app.querySelector("#daily"); if (d) d.onclick = daily;
-  const pd = app.querySelector("#pod"); if (pd) pd.onclick = () => { sfx.tap(); openPodSheet({ el, toast, fa, sfx, initData: () => window.Telegram?.WebApp?.initData || "" }); };
   const on = app.querySelector("#online"); if (on) on.onclick = () => { sfx.tap(); pickOnline(); };
   const ed = app.querySelector("#edit"); if (ed) ed.onclick = () => { sfx.tap(); editProfile(); };
   const sn = app.querySelector("#snd"); if (sn) sn.onclick = () => { st.sound = !st.sound; S.save(st); render(); sfx.tap(); };
@@ -407,5 +405,6 @@ async function loadAdmin() {
     if (r.banned) { app.innerHTML = `<div class="screen" style="display:grid;place-items:center;text-align:center"><div><div style="font-size:48px">🚫</div><h2>دسترسی شما بسته شده</h2></div></div>`; return; }
     if (!document.querySelector(".modal") && (view === "hub" || view === "store")) render();
   });
+  if (new URLSearchParams(location.search).has("pod") && isAdmin()) openPodSheet({ el, toast, fa, sfx, initData: () => window.Telegram?.WebApp?.initData || "" });
   window.__app = { get st() { return st; }, go: (v) => { view = v; render(); }, start: startGame };
 })();

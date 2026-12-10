@@ -709,12 +709,17 @@ class Guard:
                 self.hub.touch(m["from"], "bot", ref)
             except Exception as exc:
                 log.warning("hub touch failed: %s", exc)
+        if self.games_url and self.hub and m.get("from") and self.hub.is_admin(m["from"]["id"]) and (text.startswith("/podcast") or rules.normalize(text) in ("تقطیع پادکست", "تقطیع")):
+            return self._try("sendMessage", chat_id=m["chat"]["id"], text="✂️ تقطیع پادکست / موزیک (MP3)؛ فایل رو انتخاب کن و طول هر قطعه رو بده",
+                             reply_markup={"inline_keyboard": [[panel.btn("✂️ باز کردن تقطیع‌کننده", web_app=self.games_url.rstrip("/") + "/?pod=1", style="success")]]})
         if self.games_url and (text.startswith("/play") or rules.normalize(text) in ("بازی", "بازی ها", "بازی‌ها", "بازی خانه")):
             return self._try("sendMessage", chat_id=m["chat"]["id"], text="🎮 بازی‌خانه ریون؛ منچ، چهار در ردیف، دوز و نقطه‌جعبه با ربات",
                              reply_markup={"inline_keyboard": [[panel.btn("🎲 شروع بازی", web_app=self.games_url, style="success")]]})
         if text.startswith(("/start", "/help")) or rules.normalize(text) in ("راهنما", "کمک", "شروع", "start"):
             intro, markup = panel.render_help("main")
             rows = [[panel.btn("➕ افزودن به گروه", url=f"https://t.me/{self.username}?startgroup=true", style="success")]]
+            if self.games_url and self.hub and self.hub.is_admin(m["from"]["id"]):
+                rows.insert(1, [panel.btn("✂️ تقطیع پادکست و موزیک", web_app=self.games_url.rstrip("/") + "/?pod=1", style="primary")])
             if self.games_url:
                 rows.insert(1, [panel.btn("🎮 بازی‌خانه (بازی با ربات)", web_app=self.games_url, style="primary")])
             rows += markup["inline_keyboard"][:-1] + [[panel.btn("✖️ بستن", "h:close", "danger")]]
